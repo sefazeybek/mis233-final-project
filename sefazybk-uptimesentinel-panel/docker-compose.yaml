@@ -3,3 +3,7 @@ services:
     extends:
       file: .config/docker-compose-base.yaml
       service: grafana
+    volumes:
+      - ../sefazybk-uptimesentineldatasource-datasource/dist:/var/lib/grafana/plugins/sefazybk-uptimesentineldatasource-datasource:ro
+    environment:
+      GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: "sefazybk-uptimesentinel-panel,sefazybk-uptimesentineldatasource-datasource"
