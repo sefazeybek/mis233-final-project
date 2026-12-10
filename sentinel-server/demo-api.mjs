@@ -37,14 +37,21 @@ const server = createServer(async (request, response) => {
   }
 
   switch (url.pathname) {
-    case '/health': {
-      let delayMs = normalJitter() + state.slowMs;
-      if (state.spikeMs > 0) {
-        delayMs += state.spikeMs;
-        state.spikeMs = 0;
+        case '/health': {
+      const slowMs = state.slowMs;
+      const spikeMs = state.spikeMs;
+      state.spikeMs = 0;
+
+      const delayMs = normalJitter() + slowMs + spikeMs;
+      let chaos = null;
+      if (slowMs > 0) {
+        chaos = 'slowdown';
+      } else if (spikeMs > 0) {
+        chaos = 'spike';
       }
+
       await sleep(delayMs);
-      return sendJson(response, 200, { status: 'ok', delayMs });
+      return sendJson(response, 200, { status: 'ok', delayMs, chaos });
     }
 
     case '/chaos/spike': {
