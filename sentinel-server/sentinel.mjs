@@ -1,6 +1,6 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
-
+import './api.mjs';
 const targetUrl = 'http://127.0.0.1:3100/health';
 const intervalMs = 2000;
 const timeoutMs = 5000;
