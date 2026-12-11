@@ -100,35 +100,70 @@ export function ResponseTimeChart({
 
         <text x={left} y={height - 8} fill={axisColor}>{clock(fromMs)}</text>
         <text x={right} y={height - 8} textAnchor="end" fill={axisColor}>{clock(toMs)}</text>
-                {alarmRules.map((rule, rowIndex) => {
+                        {alarmRules.map((rule, rowIndex) => {
           const markerY = top + 9 + rowIndex * 21;
+          const letter = rule.name.replace('Rule ', '');
+          const groups: number[][] = [];
 
-          return rule.alarmTimes.map((time) => (
-            <g key={`${rule.name}-${time}`}>
-              <title>{`${rule.name} · ${new Date(time).toLocaleTimeString()}`}</title>
-              <line
-                x1={x(time)}
-                x2={x(time)}
-                y1={markerY + 8}
-                y2={bottom}
-                stroke={rule.color}
-                strokeDasharray="2 4"
-                opacity={0.45}
-              />
-              <circle cx={x(time)} cy={markerY} r={8} fill={rule.color} />
-              <text
-                x={x(time)}
-                y={markerY}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fontSize={10}
-                fontWeight={700}
-                fill={theme.colors.background.primary}
-              >
-                {rule.name.replace('Rule ', '')}
-              </text>
+          for (const time of rule.alarmTimes) {
+            const lastGroup = groups[groups.length - 1];
+            if (lastGroup && x(time) - x(lastGroup[lastGroup.length - 1]) < 36) {
+              lastGroup.push(time);
+            } else {
+              groups.push([time]);
+            }
+          }
+
+          return (
+            <g key={rule.name}>
+              {rule.alarmTimes.map((time) => (
+                <line
+                  key={time}
+                  x1={x(time)}
+                  x2={x(time)}
+                  y1={markerY + 8}
+                  y2={bottom}
+                  stroke={rule.color}
+                  strokeDasharray="2 4"
+                  opacity={0.45}
+                />
+              ))}
+
+              {groups.map((times) => {
+                const label = times.length === 1 ? letter : `${letter}×${times.length}`;
+                const labelWidth = Math.max(16, label.length * 7 + 8);
+                const middleX = (x(times[0]) + x(times[times.length - 1])) / 2;
+                const labelX = Math.max(left + labelWidth / 2,
+                  Math.min(right - labelWidth / 2, middleX));
+                const alarmClocks = times.map((time) => new Date(time).toLocaleTimeString());
+
+                return (
+                  <g key={times[0]}>
+                    <title>{`${rule.name} · ${alarmClocks.join(', ')}`}</title>
+                    <rect
+                      x={labelX - labelWidth / 2}
+                      y={markerY - 8}
+                      width={labelWidth}
+                      height={16}
+                      rx={8}
+                      fill={rule.color}
+                    />
+                    <text
+                      x={labelX}
+                      y={markerY}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={10}
+                      fontWeight={700}
+                      fill={theme.colors.background.primary}
+                    >
+                      {label}
+                    </text>
+                  </g>
+                );
+              })}
             </g>
-          ));
+          );
         })}
       </svg>
     </section>
