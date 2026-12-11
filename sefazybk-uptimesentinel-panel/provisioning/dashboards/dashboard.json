@@ -26,10 +26,10 @@
       },
       "gridPos": { "h": 14, "w": 24, "x": 0, "y": 0 },
       "id": 1,
-      "options": {
-        "seriesCountSize": "sm",
-        "showSeriesCount": true,
-        "text": "Uptime Sentinel"
+            "options": {
+        "thresholdMs": 1000,
+        "consecutiveCount": 3,
+        "showIncidents": true
       },
       "targets": [
         {

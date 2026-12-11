@@ -4,7 +4,6 @@ import { SimplePanel } from './components/SimplePanel';
 
 export const plugin = new PanelPlugin<SimpleOptions>(SimplePanel).setPanelOptions((builder) => {
   return builder
-    // ---- Uptime Sentinel ayarları ----
     .addNumberInput({
       path: 'thresholdMs',
       name: 'Slow threshold (ms)',
@@ -27,30 +26,5 @@ export const plugin = new PanelPlugin<SimpleOptions>(SimplePanel).setPanelOption
       description: 'Shade the time ranges where a failure was injected (needs ground-truth labels).',
       defaultValue: true,
       category: ['Display'],
-    })
-    // ---- Şablonun eski ayarları (7.3'te temizlenecek) ----
-    .addTextInput({
-      path: 'text',
-      name: 'Simple text option',
-      description: 'Description of panel option',
-      defaultValue: 'Default value of text input option',
-    })
-    .addBooleanSwitch({
-      path: 'showSeriesCount',
-      name: 'Show series counter',
-      defaultValue: false,
-    })
-    .addRadio({
-      path: 'seriesCountSize',
-      defaultValue: 'sm',
-      name: 'Series counter size',
-      settings: {
-        options: [
-          { value: 'sm', label: 'Small' },
-          { value: 'md', label: 'Medium' },
-          { value: 'lg', label: 'Large' },
-        ],
-      },
-      showIf: (config) => config.showSeriesCount,
     });
 });

@@ -1,35 +1,33 @@
 import { test, expect } from '@grafana/plugin-e2e';
 
-test('should display "No data" in case panel data is empty', async ({
-  gotoPanelEditPage,
-  readProvisionedDashboard,
-}) => {
+// Bu testler tarayıcıda çalışır ve şunların açık olmasını bekler:
+// Grafana (docker compose up), demo-api.mjs ve sentinel.mjs.
+
+test('shows the developer name inside the panel', async ({ gotoPanelEditPage, readProvisionedDashboard }) => {
   const dashboard = await readProvisionedDashboard({ fileName: 'dashboard.json' });
-  const panelEditPage = await gotoPanelEditPage({ dashboard, id: '2' });
-  await expect(panelEditPage.panel.locator).toContainText('No data');
+  const panelEditPage = await gotoPanelEditPage({ dashboard, id: '1' });
+
+  await expect(panelEditPage.panel.locator).toContainText('Developed by Sefa İsmail Zeybek');
 });
 
-test('should display circle when data is passed to the panel', async ({
-  panelEditPage,
-  readProvisionedDataSource,
-  page,
-}) => {
-  const ds = await readProvisionedDataSource({ fileName: 'datasources.yml' });
-  await panelEditPage.datasource.set(ds.name);
-  await panelEditPage.setVisualization('Uptime Sentinel');
-  await expect(page.getByTestId('simple-panel-circle')).toBeVisible();
+test('shows the rule comparison table', async ({ gotoPanelEditPage, readProvisionedDashboard }) => {
+  const dashboard = await readProvisionedDashboard({ fileName: 'dashboard.json' });
+  const panelEditPage = await gotoPanelEditPage({ dashboard, id: '1' });
+
+  await expect(panelEditPage.panel.locator).toContainText('Rule comparison');
+  await expect(panelEditPage.panel.locator).toContainText('Rule A');
+  await expect(panelEditPage.panel.locator).toContainText('Rule B');
 });
 
-test('should display series counter when "Show series counter" option is enabled', async ({
+test('updates the summary when the slow threshold option changes', async ({
   gotoPanelEditPage,
   readProvisionedDashboard,
-  page,
 }) => {
   const dashboard = await readProvisionedDashboard({ fileName: 'dashboard.json' });
   const panelEditPage = await gotoPanelEditPage({ dashboard, id: '1' });
-  const options = panelEditPage.getCustomOptions('Uptime Sentinel');
-  const showSeriesCounter = options.getSwitch('Show series counter');
+  const options = panelEditPage.getCustomOptions('Alert rules');
 
-  await showSeriesCounter.check();
-  await expect(page.getByTestId('simple-panel-series-counter')).toBeVisible();
+  await options.getNumberInput('Slow threshold (ms)').fill('750');
+
+  await expect(panelEditPage.panel.locator).toContainText('Above 750 ms');
 });
