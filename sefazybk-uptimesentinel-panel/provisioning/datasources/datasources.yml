@@ -4,4 +4,12 @@ datasources:
   - name: TestData DB
     type: testdata
     uid: trlxrdZVk
+    isDefault: false
+
+  - name: Uptime Sentinel
+    type: sefazybk-uptimesentineldatasource-datasource
+    uid: uptime-sentinel
+    access: proxy
+    url: http://host.docker.internal:3200
     isDefault: true
+    editable: true
