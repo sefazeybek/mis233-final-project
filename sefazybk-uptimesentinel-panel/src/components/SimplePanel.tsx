@@ -3,8 +3,15 @@ import { PanelProps } from '@grafana/data';
 import { useTheme2 } from '@grafana/ui';
 import { summarize, toMeasurements } from '../measurements';
 import { SimpleOptions } from '../types';
+import { ResponseTimeChart } from './ResponseTimeChart';
 
-export function SimplePanel({ data, options, width, height }: PanelProps<SimpleOptions>) {
+export function SimplePanel({
+  data,
+  options,
+  width,
+  height,
+  timeRange,
+}: PanelProps<SimpleOptions>) {
   const theme = useTheme2();
   const points = toMeasurements(data.series);
   const thresholdMs = options.thresholdMs ?? 1000;
@@ -44,6 +51,15 @@ export function SimplePanel({ data, options, width, height }: PanelProps<SimpleO
               </div>
             ))}
           </div>
+
+          <ResponseTimeChart
+            points={points}
+            thresholdMs={thresholdMs}
+            showIncidents={options.showIncidents ?? true}
+            fromMs={timeRange.from.valueOf()}
+            toMs={timeRange.to.valueOf()}
+            width={width - 24}
+          />
         </>
       ) : (
         <p>No measurements in the selected time range.</p>

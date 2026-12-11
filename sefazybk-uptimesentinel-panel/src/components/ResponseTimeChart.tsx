@@ -1,0 +1,101 @@
+import React from 'react';
+import { useTheme2 } from '@grafana/ui';
+import type { MeasurementPoint } from '../measurements';
+
+interface Props {
+  points: MeasurementPoint[];
+  thresholdMs: number;
+  showIncidents: boolean;
+  fromMs: number;
+  toMs: number;
+  width: number;
+}
+
+export function ResponseTimeChart({
+  points, thresholdMs, showIncidents, fromMs, toMs, width,
+}: Props) {
+  const theme = useTheme2();
+  const samples = points.filter(
+    (p) => Number.isFinite(p.time) && Number.isFinite(p.responseMs)
+  );
+
+  if (samples.length === 0 || toMs <= fromMs) {
+    return null;
+  }
+
+  const chartWidth = Math.max(240, width);
+  const height = 205;
+  const left = 55;
+  const right = chartWidth - 16;
+  const top = 18;
+  const bottom = height - 32;
+
+  const peak = samples.reduce((max, p) => Math.max(max, p.responseMs), thresholdMs);
+  const ceiling = Math.max(1, Math.ceil(peak * 1.1));
+  const x = (time: number) => left + ((time - fromMs) / (toMs - fromMs)) * (right - left);
+  const y = (ms: number) => bottom - (ms / ceiling) * (bottom - top);
+
+  const lineColor = theme.colors.primary.main;
+  const thresholdColor = theme.colors.warning.text;
+  const axisColor = theme.colors.text.secondary;
+  const clock = (ms: number) =>
+    new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  // İki ölçüm arasında 6 saniyeden uzun boşluk varsa yeni çizgi başlat.
+  const path = samples.map((p, i) => {
+    const startsSegment = i === 0 || p.time - samples[i - 1].time > 6000;
+    return `${startsSegment ? 'M' : 'L'}${x(p.time)},${y(p.responseMs)}`;
+  }).join(' ');
+
+  return (
+    <section>
+      <h4>Response time (ms)</h4>
+      <svg
+        width="100%"
+        height={height}
+        viewBox={`0 0 ${chartWidth} ${height}`}
+        role="img"
+        aria-label={`Response times with a threshold of ${thresholdMs} milliseconds`}
+      >
+        {showIncidents && samples.map((p, i) => {
+          if (p.chaos !== 'spike' && p.chaos !== 'slowdown') {
+            return null;
+          }
+
+          const end = Math.min(samples[i + 1]?.time ?? toMs, p.time + 2000, toMs);
+          return (
+            <rect
+              key={`${p.time}-${i}`}
+              x={x(p.time)}
+              y={top}
+              width={Math.max(1, x(end) - x(p.time))}
+              height={bottom - top}
+              fill={p.chaos === 'spike' ? thresholdColor : theme.colors.error.text}
+              opacity={0.25}
+            >
+              <title>{`${p.chaos} · ${p.responseMs} ms`}</title>
+            </rect>
+          );
+        })}
+
+        <line x1={left} x2={right} y1={bottom} y2={bottom} stroke={axisColor} />
+        <line
+          x1={left} x2={right} y1={y(thresholdMs)} y2={y(thresholdMs)}
+          stroke={thresholdColor} strokeDasharray="6 4"
+        />
+        <text x={left - 6} y={y(thresholdMs) + 4} textAnchor="end" fill={thresholdColor}>
+          {thresholdMs}
+        </text>
+        <text x={left - 6} y={bottom + 4} textAnchor="end" fill={axisColor}>0</text>
+
+        <path d={path} fill="none" stroke={lineColor} strokeWidth={2} />
+        {samples.length === 1 && (
+          <circle cx={x(samples[0].time)} cy={y(samples[0].responseMs)} r={3} fill={lineColor} />
+        )}
+
+        <text x={left} y={height - 8} fill={axisColor}>{clock(fromMs)}</text>
+        <text x={right} y={height - 8} textAnchor="end" fill={axisColor}>{clock(toMs)}</text>
+      </svg>
+    </section>
+  );
+}
