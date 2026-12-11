@@ -90,6 +90,7 @@ export function SimplePanel({
 
           <ResponseTimeChart
             points={points}
+                        alarmRules={ruleRows}
             thresholdMs={thresholdMs}
             showIncidents={options.showIncidents ?? true}
             fromMs={timeRange.from.valueOf()}

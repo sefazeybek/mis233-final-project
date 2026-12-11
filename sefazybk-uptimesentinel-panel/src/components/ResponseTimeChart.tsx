@@ -9,10 +9,15 @@ interface Props {
   fromMs: number;
   toMs: number;
   width: number;
+    alarmRules: Array<{
+    name: string;
+    color: string;
+    alarmTimes: number[];
+  }>;
 }
 
 export function ResponseTimeChart({
-  points, thresholdMs, showIncidents, fromMs, toMs, width,
+    points, thresholdMs, showIncidents, fromMs, toMs, width, alarmRules,
 }: Props) {
   const theme = useTheme2();
   const samples = points.filter(
@@ -95,6 +100,36 @@ export function ResponseTimeChart({
 
         <text x={left} y={height - 8} fill={axisColor}>{clock(fromMs)}</text>
         <text x={right} y={height - 8} textAnchor="end" fill={axisColor}>{clock(toMs)}</text>
+                {alarmRules.map((rule, rowIndex) => {
+          const markerY = top + 9 + rowIndex * 21;
+
+          return rule.alarmTimes.map((time) => (
+            <g key={`${rule.name}-${time}`}>
+              <title>{`${rule.name} · ${new Date(time).toLocaleTimeString()}`}</title>
+              <line
+                x1={x(time)}
+                x2={x(time)}
+                y1={markerY + 8}
+                y2={bottom}
+                stroke={rule.color}
+                strokeDasharray="2 4"
+                opacity={0.45}
+              />
+              <circle cx={x(time)} cy={markerY} r={8} fill={rule.color} />
+              <text
+                x={x(time)}
+                y={markerY}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize={10}
+                fontWeight={700}
+                fill={theme.colors.background.primary}
+              >
+                {rule.name.replace('Rule ', '')}
+              </text>
+            </g>
+          ));
+        })}
       </svg>
     </section>
   );
