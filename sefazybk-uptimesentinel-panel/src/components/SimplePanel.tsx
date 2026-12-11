@@ -1,9 +1,12 @@
 import React from 'react';
 import { PanelProps } from '@grafana/data';
 import { useTheme2 } from '@grafana/ui';
+import { findIncidents } from '../incidents';
 import { summarize, toMeasurements } from '../measurements';
+import { findAlarms, scoreAlarms } from '../rules';
 import { SimpleOptions } from '../types';
 import { ResponseTimeChart } from './ResponseTimeChart';
+import { Scoreboard } from './Scoreboard';
 
 export function SimplePanel({
   data,
@@ -15,7 +18,40 @@ export function SimplePanel({
   const theme = useTheme2();
   const points = toMeasurements(data.series);
   const thresholdMs = options.thresholdMs ?? 1000;
+  const consecutiveCount = options.consecutiveCount ?? 3;
   const summary = summarize(points, thresholdMs);
+
+  const hasLabels = data.series[0]?.fields.some((field) => field.name === 'chaos') ?? false;
+  const incidents = hasLabels ? findIncidents(points) : [];
+  const slowdownCount = hasLabels
+    ? incidents.filter((incident) => incident.kind === 'slowdown').length
+    : undefined;
+
+  const rules = [
+    {
+      name: 'Rule A',
+      description: 'First slow measurement',
+      count: 1,
+      color: theme.colors.warning.text,
+    },
+    {
+      name: 'Rule B',
+      description: `${consecutiveCount} slow measurements in a row`,
+      count: consecutiveCount,
+      color: theme.colors.success.text,
+    },
+  ];
+
+  const ruleRows = rules.map(({ name, description, count, color }) => {
+    const alarmTimes = findAlarms(points, thresholdMs, count);
+    return {
+      name,
+      description,
+      color,
+      alarmTimes,
+      score: hasLabels ? scoreAlarms(alarmTimes, incidents) : undefined,
+    };
+  });
 
   const metrics = [
     { label: 'Median response', value: `${summary.medianMs} ms` },
@@ -60,6 +96,8 @@ export function SimplePanel({
             toMs={timeRange.to.valueOf()}
             width={width - 24}
           />
+
+          <Scoreboard rows={ruleRows} slowdownCount={slowdownCount} />
         </>
       ) : (
         <p>No measurements in the selected time range.</p>
