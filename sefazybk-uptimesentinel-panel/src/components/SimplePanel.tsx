@@ -1,69 +1,57 @@
 import React from 'react';
 import { PanelProps } from '@grafana/data';
-import { SimpleOptions } from 'types';
-import { css, cx } from '@emotion/css';
-import { useStyles2, useTheme2 } from '@grafana/ui';
-import { PanelDataErrorView } from '@grafana/runtime';
+import { useTheme2 } from '@grafana/ui';
+import { summarize, toMeasurements } from '../measurements';
+import { SimpleOptions } from '../types';
 
-interface Props extends PanelProps<SimpleOptions> {}
-
-const getStyles = () => {
-  return {
-    wrapper: css`
-      font-family: Open Sans;
-      position: relative;
-    `,
-    svg: css`
-      position: absolute;
-      top: 0;
-      left: 0;
-    `,
-    textBox: css`
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      padding: 10px;
-    `,
-  };
-};
-
-export const SimplePanel: React.FC<Props> = ({ options, data, width, height, fieldConfig, id }) => {
+export function SimplePanel({ data, options, width, height }: PanelProps<SimpleOptions>) {
   const theme = useTheme2();
-  const styles = useStyles2(getStyles);
+  const points = toMeasurements(data.series);
+  const thresholdMs = options.thresholdMs ?? 1000;
+  const summary = summarize(points, thresholdMs);
 
-  if (data.series.length === 0) {
-    return <PanelDataErrorView fieldConfig={fieldConfig} panelId={id} data={data} needsStringField />;
-  }
+  const metrics = [
+    { label: 'Median response', value: `${summary.medianMs} ms` },
+    { label: 'Slowest response', value: `${summary.maxMs} ms` },
+    { label: `Above ${thresholdMs} ms`, value: `${summary.overThresholdPct}%` },
+    { label: 'Failed requests', value: String(summary.failures) },
+  ];
 
   return (
-    <div
-      className={cx(
-        styles.wrapper,
-        css`
-          width: ${width}px;
-          height: ${height}px;
-        `
-      )}
-    >
-      <svg
-        className={styles.svg}
-        width={width}
-        height={height}
-        xmlns="http://www.w3.org/2000/svg"
-        xmlnsXlink="http://www.w3.org/1999/xlink"
-        viewBox={`-${width / 2} -${height / 2} ${width} ${height}`}
-      >
-        <g>
-          <circle data-testid="simple-panel-circle" style={{ fill: theme.colors.primary.main }} r={100} />
-        </g>
-      </svg>
+    <div style={{ width, height, overflow: 'auto', padding: 12, boxSizing: 'border-box' }}>
+      {summary.count > 0 ? (
+        <>
+          <p>{summary.count} measurements in the selected time range</p>
 
-      <div className={styles.textBox}>
-        {options.showSeriesCount && (
-          <div data-testid="simple-panel-series-counter">Number of series: {data.series.length}</div>
-        )}
-        <div>Developed by Sefa İsmail Zeybek</div>
-      </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))',
+              gap: 12,
+            }}
+          >
+            {metrics.map(({ label, value }) => (
+              <div
+                key={label}
+                style={{
+                  padding: 16,
+                  border: `1px solid ${theme.colors.border.weak}`,
+                  borderRadius: 6,
+                }}
+              >
+                <div style={{ color: theme.colors.text.secondary }}>{label}</div>
+                <strong style={{ fontSize: 24 }}>{value}</strong>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <p>No measurements in the selected time range.</p>
+      )}
+
+      <p style={{ marginTop: 16, color: theme.colors.text.secondary }}>
+        Developed by Sefa İsmail Zeybek
+      </p>
     </div>
   );
-};
+}
