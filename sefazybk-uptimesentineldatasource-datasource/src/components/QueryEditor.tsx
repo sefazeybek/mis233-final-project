@@ -2,7 +2,7 @@ import React, { ChangeEvent } from 'react';
 import { InlineField, InlineSwitch, Input, Stack } from '@grafana/ui';
 import { QueryEditorProps } from '@grafana/data';
 import { DataSource } from '../datasource';
-import { MyDataSourceOptions, MyQuery } from '../types';
+import { DEFAULT_QUERY, MyDataSourceOptions, MyQuery } from '../types';
 
 type Props = QueryEditorProps<DataSource, MyQuery, MyDataSourceOptions>;
 
@@ -23,7 +23,7 @@ export function QueryEditor({ query, onChange, onRunQuery }: Props) {
       <InlineField label="Target" labelWidth={12} tooltip="Which monitored target to show, e.g. demo-api">
         <Input
           id="query-editor-target"
-          value={query.target ?? ''}
+          value={query.target ?? DEFAULT_QUERY.target ?? ''}
           onChange={onTargetChange}
           onBlur={onRunQuery}
           placeholder="demo-api"
