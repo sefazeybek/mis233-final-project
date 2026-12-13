@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTheme2 } from '@grafana/ui';
 import type { MeasurementPoint } from '../measurements';
 
@@ -9,20 +9,19 @@ interface Props {
   fromMs: number;
   toMs: number;
   width: number;
-    alarmRules: Array<{
+  alarmRules: Array<{
     name: string;
     color: string;
     alarmTimes: number[];
   }>;
 }
 
-export function ResponseTimeChart({
-    points, thresholdMs, showIncidents, fromMs, toMs, width, alarmRules,
-}: Props) {
+export function ResponseTimeChart({ points, thresholdMs, showIncidents, fromMs, toMs, width, alarmRules }: Props) {
   const theme = useTheme2();
-  const samples = points.filter(
-    (p) => Number.isFinite(p.time) && Number.isFinite(p.responseMs)
-  );
+  // Seçili ölçümün zamanı. Zamanla tutuyoruz ki panel yenilenince seçim kaymasın.
+  const [selectedTime, setSelectedTime] = useState<number | null>(null);
+
+  const samples = points.filter((p) => Number.isFinite(p.time) && Number.isFinite(p.responseMs));
 
   if (samples.length === 0 || toMs <= fromMs) {
     return null;
@@ -43,64 +42,118 @@ export function ResponseTimeChart({
   const lineColor = theme.colors.primary.main;
   const thresholdColor = theme.colors.warning.text;
   const axisColor = theme.colors.text.secondary;
-  const clock = (ms: number) =>
-    new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   // İki ölçüm arasında 6 saniyeden uzun boşluk varsa yeni çizgi başlat.
-  const path = samples.map((p, i) => {
-    const startsSegment = i === 0 || p.time - samples[i - 1].time > 6000;
-    return `${startsSegment ? 'M' : 'L'}${x(p.time)},${y(p.responseMs)}`;
-  }).join(' ');
+  const path = samples
+    .map((p, i) => {
+      const startsSegment = i === 0 || p.time - samples[i - 1].time > 6000;
+      return `${startsSegment ? 'M' : 'L'}${x(p.time)},${y(p.responseMs)}`;
+    })
+    .join(' ');
+
+  // ---- Tıklama: tıklanan zamana en yakın ölçümü seç ----
+  const nearestSample = (time: number) =>
+    samples.reduce((best, p) => (Math.abs(p.time - time) < Math.abs(best.time - time) ? p : best), samples[0]);
+
+  const onChartClick = (event: React.MouseEvent<SVGSVGElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const svgX = ((event.clientX - box.left) / box.width) * chartWidth;
+    if (svgX < left || svgX > right) {
+      return;
+    }
+    const time = fromMs + ((svgX - left) / (right - left)) * (toMs - fromMs);
+    setSelectedTime(nearestSample(time).time);
+  };
+
+  const selected = selectedTime === null ? undefined : samples.find((p) => p.time === selectedTime);
+  const alarmsHere = selected ? alarmRules.filter((rule) => rule.alarmTimes.includes(selected.time)) : [];
 
   return (
     <section>
-      <h4>Response time (ms)</h4>
+      <h4 style={{ marginTop: 16 }}>Response time (ms)</h4>
       <svg
         width="100%"
         height={height}
         viewBox={`0 0 ${chartWidth} ${height}`}
         role="img"
-        aria-label={`Response times with a threshold of ${thresholdMs} milliseconds`}
+        aria-label={`Response times with a threshold of ${thresholdMs} milliseconds. Click to see measurement details.`}
+        onClick={onChartClick}
+        style={{ cursor: 'crosshair' }}
       >
-        {showIncidents && samples.map((p, i) => {
-          if (p.chaos !== 'spike' && p.chaos !== 'slowdown') {
-            return null;
-          }
+        {showIncidents &&
+          samples.map((p, i) => {
+            if (p.chaos !== 'spike' && p.chaos !== 'slowdown') {
+              return null;
+            }
 
-          const end = Math.min(samples[i + 1]?.time ?? toMs, p.time + 2000, toMs);
-          return (
-            <rect
-              key={`${p.time}-${i}`}
-              x={x(p.time)}
-              y={top}
-              width={Math.max(1, x(end) - x(p.time))}
-              height={bottom - top}
-              fill={p.chaos === 'spike' ? thresholdColor : theme.colors.error.text}
-              opacity={0.25}
-            >
-              <title>{`${p.chaos} · ${p.responseMs} ms`}</title>
-            </rect>
-          );
-        })}
+            const end = Math.min(samples[i + 1]?.time ?? toMs, p.time + 2000, toMs);
+            return (
+              <rect
+                key={`${p.time}-${i}`}
+                x={x(p.time)}
+                y={top}
+                width={Math.max(1, x(end) - x(p.time))}
+                height={bottom - top}
+                fill={p.chaos === 'spike' ? thresholdColor : theme.colors.error.text}
+                opacity={0.25}
+              >
+                <title>{`${p.chaos} · ${p.responseMs} ms`}</title>
+              </rect>
+            );
+          })}
 
         <line x1={left} x2={right} y1={bottom} y2={bottom} stroke={axisColor} />
         <line
-          x1={left} x2={right} y1={y(thresholdMs)} y2={y(thresholdMs)}
-          stroke={thresholdColor} strokeDasharray="6 4"
+          x1={left}
+          x2={right}
+          y1={y(thresholdMs)}
+          y2={y(thresholdMs)}
+          stroke={thresholdColor}
+          strokeDasharray="6 4"
         />
         <text x={left - 6} y={y(thresholdMs) + 4} textAnchor="end" fill={thresholdColor}>
           {thresholdMs}
         </text>
-        <text x={left - 6} y={bottom + 4} textAnchor="end" fill={axisColor}>0</text>
+        <text x={left - 6} y={bottom + 4} textAnchor="end" fill={axisColor}>
+          0
+        </text>
 
         <path d={path} fill="none" stroke={lineColor} strokeWidth={2} />
         {samples.length === 1 && (
           <circle cx={x(samples[0].time)} cy={y(samples[0].responseMs)} r={3} fill={lineColor} />
         )}
 
-        <text x={left} y={height - 8} fill={axisColor}>{clock(fromMs)}</text>
-        <text x={right} y={height - 8} textAnchor="end" fill={axisColor}>{clock(toMs)}</text>
-                        {alarmRules.map((rule, rowIndex) => {
+        {/* Seçili ölçüm işareti */}
+        {selected && (
+          <g pointerEvents="none">
+            <line
+              x1={x(selected.time)}
+              x2={x(selected.time)}
+              y1={top}
+              y2={bottom}
+              stroke={theme.colors.text.primary}
+              opacity={0.6}
+            />
+            <circle
+              cx={x(selected.time)}
+              cy={y(selected.responseMs)}
+              r={5}
+              fill={lineColor}
+              stroke={theme.colors.background.primary}
+              strokeWidth={2}
+            />
+          </g>
+        )}
+
+        <text x={left} y={height - 8} fill={axisColor}>
+          {clock(fromMs)}
+        </text>
+        <text x={right} y={height - 8} textAnchor="end" fill={axisColor}>
+          {clock(toMs)}
+        </text>
+
+        {alarmRules.map((rule, rowIndex) => {
           const markerY = top + 9 + rowIndex * 21;
           const letter = rule.name.replace('Rule ', '');
           const groups: number[][] = [];
@@ -133,12 +186,21 @@ export function ResponseTimeChart({
                 const label = times.length === 1 ? letter : `${letter}×${times.length}`;
                 const labelWidth = Math.max(16, label.length * 7 + 8);
                 const middleX = (x(times[0]) + x(times[times.length - 1])) / 2;
-                const labelX = Math.max(left + labelWidth / 2,
-                  Math.min(right - labelWidth / 2, middleX));
+                const labelX = Math.max(left + labelWidth / 2, Math.min(right - labelWidth / 2, middleX));
                 const alarmClocks = times.map((time) => new Date(time).toLocaleTimeString());
 
                 return (
-                  <g key={times[0]}>
+                  <g
+                    key={times[0]}
+                    style={{ cursor: 'pointer' }}
+                    onClick={(event) => {
+                      event.stopPropagation(); // grafiğin genel tıklamasını tetikleme
+                      setSelectedTime((previous) => {
+  const index = previous === null ? -1 : times.indexOf(previous);
+  return times[(index + 1) % times.length];
+});
+                    }}
+                  >
                     <title>{`${rule.name} · ${alarmClocks.join(', ')}`}</title>
                     <rect
                       x={labelX - labelWidth / 2}
@@ -166,6 +228,59 @@ export function ResponseTimeChart({
           );
         })}
       </svg>
+
+      {/* ---- Detay kutusu ---- */}
+      {selected ? (
+        <div
+          role="status"
+          style={{
+            marginTop: 8,
+            padding: '8px 12px',
+            border: `1px solid ${theme.colors.border.medium}`,
+            borderRadius: 6,
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '6px 20px',
+            alignItems: 'center',
+            fontSize: 13,
+          }}
+        >
+          <strong>{new Date(selected.time).toLocaleTimeString()}</strong>
+          <span>
+            Response: <strong>{selected.responseMs} ms</strong>
+            {selected.responseMs > thresholdMs ? ' (slow)' : ''}
+          </span>
+          <span>
+            HTTP: <strong>{selected.status || '—'}</strong>
+            {selected.ok ? '' : ` · ${selected.error || 'failed'}`}
+          </span>
+          <span>
+            Injected failure: <strong>{selected.chaos || 'none'}</strong>
+          </span>
+          <span>
+            Alarms: <strong>{alarmsHere.length > 0 ? alarmsHere.map((rule) => rule.name).join(', ') : 'none'}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectedTime(null)}
+            aria-label="Close measurement details"
+            style={{
+              marginLeft: 'auto',
+              background: 'none',
+              border: 'none',
+              color: theme.colors.text.secondary,
+              cursor: 'pointer',
+              fontSize: 16,
+            }}
+          >
+            ×
+          </button>
+        </div>
+      ) : (
+        <p style={{ margin: '6px 0 0', fontSize: 12, color: theme.colors.text.secondary }}>
+          Click the chart or an alarm label to see measurement details.
+        </p>
+      )}
     </section>
   );
 }
