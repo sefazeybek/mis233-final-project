@@ -196,9 +196,9 @@ export function ResponseTimeChart({ points, thresholdMs, showIncidents, fromMs, 
                     onClick={(event) => {
                       event.stopPropagation(); // grafiğin genel tıklamasını tetikleme
                       setSelectedTime((previous) => {
-  const index = previous === null ? -1 : times.indexOf(previous);
-  return times[(index + 1) % times.length];
-});
+                        const index = previous === null ? -1 : times.indexOf(previous);
+                        return times[(index + 1) % times.length];
+                      });
                     }}
                   >
                     <title>{`${rule.name} · ${alarmClocks.join(', ')}`}</title>

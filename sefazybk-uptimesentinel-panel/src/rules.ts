@@ -10,11 +10,7 @@ export interface RuleScore {
 }
 
 // points, toMeasurements tarafından zaman sırasına konmuş ölçümlerdir.
-export function findAlarms(
-  points: MeasurementPoint[],
-  thresholdMs: number,
-  consecutiveCount: number
-): number[] {
+export function findAlarms(points: MeasurementPoint[], thresholdMs: number, consecutiveCount: number): number[] {
   const alarmTimes: number[] = [];
   let streak = 0;
   let previousTime: number | undefined;
@@ -61,8 +57,6 @@ export function scoreAlarms(alarmTimes: number[], incidents: Incident[]): RuleSc
     detected,
     missed: slowdowns.length - detected,
     falseAlarms,
-    meanDelayMs: detected > 0
-      ? delays.reduce((sum, delay) => sum + delay, 0) / detected
-      : null,
+    meanDelayMs: detected > 0 ? delays.reduce((sum, delay) => sum + delay, 0) / detected : null,
   };
 }

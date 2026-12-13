@@ -8,13 +8,7 @@ import { SimpleOptions } from '../types';
 import { ResponseTimeChart } from './ResponseTimeChart';
 import { Scoreboard } from './Scoreboard';
 
-export function SimplePanel({
-  data,
-  options,
-  width,
-  height,
-  timeRange,
-}: PanelProps<SimpleOptions>) {
+export function SimplePanel({ data, options, width, height, timeRange }: PanelProps<SimpleOptions>) {
   const theme = useTheme2();
   const points = toMeasurements(data.series);
   const thresholdMs = options.thresholdMs ?? 1000;
@@ -23,9 +17,7 @@ export function SimplePanel({
 
   const hasLabels = data.series[0]?.fields.some((field) => field.name === 'chaos') ?? false;
   const incidents = hasLabels ? findIncidents(points) : [];
-  const slowdownCount = hasLabels
-    ? incidents.filter((incident) => incident.kind === 'slowdown').length
-    : undefined;
+  const slowdownCount = hasLabels ? incidents.filter((incident) => incident.kind === 'slowdown').length : undefined;
 
   const rules = [
     {
@@ -90,7 +82,7 @@ export function SimplePanel({
 
           <ResponseTimeChart
             points={points}
-                        alarmRules={ruleRows}
+            alarmRules={ruleRows}
             thresholdMs={thresholdMs}
             showIncidents={options.showIncidents ?? true}
             fromMs={timeRange.from.valueOf()}
@@ -104,9 +96,7 @@ export function SimplePanel({
         <p>No measurements in the selected time range.</p>
       )}
 
-      <p style={{ marginTop: 16, color: theme.colors.text.secondary }}>
-        Developed by Sefa İsmail Zeybek
-      </p>
+      <p style={{ marginTop: 16, color: theme.colors.text.secondary }}>Developed by Sefa İsmail Zeybek</p>
     </div>
   );
 }
