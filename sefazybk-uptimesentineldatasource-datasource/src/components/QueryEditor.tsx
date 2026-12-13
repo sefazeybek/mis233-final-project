@@ -1,4 +1,4 @@
-import React, { ChangeEvent, FormEvent } from 'react';
+import React, { ChangeEvent } from 'react';
 import { InlineField, InlineSwitch, Input, Stack } from '@grafana/ui';
 import { QueryEditorProps } from '@grafana/data';
 import { DataSource } from '../datasource';
@@ -13,7 +13,7 @@ export function QueryEditor({ query, onChange, onRunQuery }: Props) {
   };
 
   // Etiket anahtarı değişince sorguyu hemen çalıştır
-  const onLabelsChange = (event: FormEvent<HTMLInputElement>) => {
+  const onLabelsChange = (event: ChangeEvent<HTMLInputElement>) => {
     onChange({ ...query, includeLabels: event.currentTarget.checked });
     onRunQuery();
   };
@@ -35,11 +35,7 @@ export function QueryEditor({ query, onChange, onRunQuery }: Props) {
         labelWidth={22}
         tooltip="Adds the 'chaos' column that marks which measurements were affected by an injected failure"
       >
-        <InlineSwitch
-          id="query-editor-include-labels"
-          value={query.includeLabels ?? true}
-          onChange={onLabelsChange}
-        />
+        <InlineSwitch id="query-editor-include-labels" value={query.includeLabels ?? true} onChange={onLabelsChange} />
       </InlineField>
     </Stack>
   );
