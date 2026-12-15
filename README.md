@@ -1,14 +1,14 @@
 # Uptime Sentinel
 
-A Grafana panel and data source plugin for monitoring HTTP response times and comparing two alert rules.
+Uptime Sentinel uses two Grafana plugins to measure how quickly two alert rules detect HTTP slowdowns and how often they raise false alarms.
 
-**Developed by Sefa İsmail Zeybek**  
-MIS 233.01 – Advanced Web Development  
-Boğaziçi University · Fall 2026  
-Individual Final Project
+**Developed by Sefa İsmail Zeybek** · Individual Final Project
 
-**Demo video:** Link will be added  
-**GitHub repository:** Link will be added
+MIS 233.01 – Advanced Web Development · Boğaziçi University · Fall 2026
+
+**Demo video** · Link pending
+
+**GitHub repository** · Link pending
 
 ---
 
@@ -27,15 +27,17 @@ I created a local demo API where I can introduce temporary response time spikes 
 
 Since I control when these delays occur, I can compare the alarms against known incidents and measure how quickly each rule detects a slowdown and how many false alarms it produces.
 
-![Uptime Sentinel dashboard](docs/screenshots/dashboard.png)
+![Uptime Sentinel dashboard showing a spike, a slowdown and the rule comparison table](docs/screenshots/dashboard.png)
+
+*In this five-minute window, both rules detected the slowdown. Rule A also flagged the isolated spike. Rule B avoided that false alarm and detected the slowdown four seconds later.*
 
 ## 2. Project Architecture
 
-The project consists of three main components.
+I split the project into three components so I could test data collection, data conversion and alert logic separately.
 
 | Component | Responsibility |
 |---|---|
-| Grafana panel plugin | Visualizes response times, calculates summary statistics and compares alert rules. |
+| Grafana panel plugin | Visualises response times, calculates summary statistics and compares alert rules. |
 | Grafana data source plugin | Retrieves measurements from the REST API and converts them into Grafana data frames. |
 | Measurement server | Provides a controllable demo API, collects HTTP measurements and exposes the recorded data. |
 
@@ -83,7 +85,7 @@ The project was developed and tested using the following environment.
 | Container environment | Docker Desktop with Docker Compose |
 | Version control | Git |
 
-On Windows, enable WSL integration in Docker Desktop and install Node.js and npm inside Ubuntu.
+The commands below use Bash and curl. On Windows, run them inside Ubuntu. Enable WSL integration in Docker Desktop and install Node.js and npm inside Ubuntu.
 
 The following ports should be available.
 
@@ -97,18 +99,18 @@ The following ports should be available.
 
 ### Step 1 – Download the project
 
-Clone the repository or extract the submitted project folder.
+For a ZIP submission, extract the archive, open the folder containing this README in a terminal and continue with Step 2.
+
+To clone the project from GitHub, replace `<repository-url>` with the repository URL before running these commands.
 
 ```bash
 git clone <repository-url> mis233-final-project
 cd mis233-final-project
 ```
 
-If you downloaded the project as a ZIP file, open a terminal in the extracted project directory instead.
-
 ### Step 2 – Build the data source plugin
 
-From the project root, run:
+Run this from the project root.
 
 ```bash
 cd sefazybk-uptimesentineldatasource-datasource
@@ -138,7 +140,7 @@ node --watch sentinel-server/demo-api.mjs
 
 Keep this terminal running.
 
-The demo API is available at:
+Check the demo API at the following address.
 
 ```text
 http://localhost:3100/health
@@ -157,7 +159,7 @@ Keep this terminal running as well.
 
 The service measures the response time of the demo API every two seconds and stores the measurements in a local JSON Lines file.
 
-The measurement API is available at:
+The measurement API exposes these endpoints.
 
 ```text
 http://localhost:3200/api/health
@@ -168,7 +170,7 @@ http://localhost:3200/api/measurements
 
 Make sure Docker Desktop is running.
 
-From the project root, run:
+Run this from the project root.
 
 ```bash
 cd sefazybk-uptimesentinel-panel
@@ -177,7 +179,7 @@ docker compose up -d grafana
 
 Open [http://localhost:3000](http://localhost:3000) in a browser.
 
-Navigate to **Dashboards → Uptime Sentinel**.
+Navigate to **Dashboards → Uptime Sentinel** or [open the provisioned dashboard](http://localhost:3000/d/a538aeff-5a8a-42a5-901c-938d896fdd6f/uptime-sentinel).
 
 The development configuration automatically provisions the data source and dashboard. Both plugins are loaded through the panel project's Docker Compose configuration.
 
@@ -196,13 +198,13 @@ The dashboard uses the following default settings.
 | Ground-truth labels | Enabled |
 | Incident highlighting | Enabled |
 
-Allow a few seconds for the first measurements to appear.
+Allow a few seconds for the first measurements to appear. I selected **Last 5 minutes** for the dashboard screenshots to make the two events easier to see.
 
 ### Stopping the project
 
 Press `Ctrl + C` in both Node.js terminals.
 
-From the panel plugin directory, run:
+Stop Grafana from the panel plugin directory.
 
 ```bash
 docker compose stop
@@ -222,7 +224,7 @@ For this experiment, I treat isolated spikes as events that should be ignored an
 
 ### Reproducing the experiment
 
-With Grafana and both Node.js services running, open a separate terminal and execute:
+With Grafana and both Node.js services running, run this script in a separate terminal.
 
 ```bash
 curl -sS 'http://127.0.0.1:3100/chaos/spike?ms=1500'
@@ -237,7 +239,7 @@ curl -sS 'http://127.0.0.1:3100/chaos/reset'
 echo
 ```
 
-This scenario introduces one isolated spike, followed by a 12-second slowdown.
+The first command adds 1500 ms to the next request. Eight seconds later, the second command adds 1200 ms to each request for about 12 seconds. If you interrupt the script during the slowdown, run `curl -sS http://127.0.0.1:3100/chaos/reset` to restore normal operation.
 
 Keep the dashboard open during the experiment. The chart and comparison table update automatically.
 
@@ -254,7 +256,7 @@ I obtained the following results during a local experiment using a threshold of 
 
 ### Interpretation
 
-Rule A detected the slowdown immediately, but it also raised an alarm during the isolated spike.
+Rule A raised an alarm on the first slow sample and also flagged the isolated spike. The 0.0 s delay is measured from that first affected sample. Grafana may display the result later because the dashboard refreshes every five seconds.
 
 Rule B ignored the isolated spike and detected the sustained slowdown approximately four seconds later.
 
@@ -270,7 +272,7 @@ A shorter slowdown may be missed completely by Rule B.
 
 An alarm is raised when a measurement exceeds the configured threshold and a new slow period begins.
 
-With a threshold of 1000 ms:
+This example uses a threshold of 1000 ms.
 
 ```text
 Response times:  42    1250    1230    1240    45
@@ -281,14 +283,14 @@ Rule A alarm:     -      A       -       -      -
 
 An alarm is raised when the number of consecutive slow measurements reaches the configured value.
 
-With a threshold of 1000 ms and N = 3:
+This example uses the same measurements with a threshold of 1000 ms and N = 3.
 
 ```text
 Response times:  42    1250    1230    1240    45
 Rule B alarm:     -      -       -       B      -
 ```
 
-Both rules raise one alarm per continuous slow period instead of repeatedly raising alarms for every slow measurement.
+Each rule raises at most one alarm per continuous slow period. Rule B only raises an alarm if the period lasts for at least N samples.
 
 A normal measurement resets the consecutive count. A gap of more than six seconds between measurements also resets the streak.
 
@@ -328,7 +330,7 @@ If no incident has been detected, the mean detection delay is displayed as a das
 
 Plugin ID: `sefazybk-uptimesentinel-panel`
 
-The panel processes the data frames received from Grafana and displays the following information.
+The panel reads the first data frame returned by Grafana. It displays the following information.
 
 - Number of measurements in the selected time range
 - Median response time
@@ -350,17 +352,25 @@ I used the median as a summary statistic because a small number of unusually slo
 | Rule B consecutive measurements | Number of consecutive slow measurements required by Rule B | 3 |
 | Show injected incidents | Enables or disables incident highlighting | Enabled |
 
-The consecutive measurement setting can be adjusted between 2 and 10 using a slider.
+Use the slider to choose between 2 and 10 consecutive slow measurements for Rule B. Incident highlighting requires **Ground-truth labels** in the query editor.
+
+![Uptime Sentinel panel configuration](docs/screenshots/panel-options.png)
+
+*With a 1000 ms threshold and a count of three, Rule A marks both events. The green B marker appears on the third slow measurement of the sustained slowdown.*
 
 #### Interactivity
 
 - Click a measurement to inspect its timestamp, response time, HTTP status, incident label and alarms.
 - Click an alarm marker to inspect the corresponding measurement.
-- Nearby alarm markers are grouped to reduce overlap.
+- Nearby markers for the same rule are grouped to reduce overlap. For example, **A×2** represents two Rule A alarms.
 - Repeated clicks on a grouped marker cycle through its alarms.
 - Hover over an alarm marker to see its timestamp information.
 - Change the threshold or consecutive count to compare different rule configurations.
 - Change the Grafana time range to inspect historical measurements.
+
+![Interactive measurement details](docs/screenshots/interaction.png)
+
+*I clicked the Rule B marker at 13:36:16. The request took 1255 ms and returned HTTP 200. The slowdown label explains why a successful request still triggered an alarm.*
 
 The chart avoids connecting measurements across long gaps. Summary cards rearrange themselves on narrow panels, and the comparison table supports horizontal scrolling.
 
@@ -372,7 +382,7 @@ Plugin ID: `sefazybk-uptimesentineldatasource-datasource`
 
 I developed a separate Grafana data source plugin to retrieve measurements from the REST API.
 
-The data source uses Grafana's proxy and converts the JSON response into a Grafana data frame.
+The plugin requests measurements through Grafana's proxy and converts the JSON response into one data frame per visible query.
 
 #### Configuration
 
@@ -383,6 +393,12 @@ The data source uses Grafana's proxy and converts the JSON response into a Grafa
 | API URL | `http://host.docker.internal:3200` |
 | Access | Proxy |
 
+Open **Connections → Data sources → Uptime Sentinel** and click **Save & test**. The plugin checks `/api/health` and expects the status `ok`. The configuration page also displays **Developed by Sefa İsmail Zeybek**.
+
+![Uptime Sentinel data source settings with a successful API connection](docs/screenshots/datasource.png)
+
+*Grafana connected to the measurement API on port 3200 through the Docker host address.*
+
 #### Query editor
 
 | Parameter | Description |
@@ -390,7 +406,13 @@ The data source uses Grafana's proxy and converts the JSON response into a Grafa
 | Target | Filters measurements by the monitored target |
 | Ground-truth labels | Includes or excludes the `chaos` column |
 
-The data source sends one API request for multiple visible queries within the same query execution and skips hidden queries.
+In **Explore**, select **Uptime Sentinel**, leave **Target** set to `demo-api` and click **Run query**. After the experiment, sort `responseMs` in descending order to bring the slowest requests to the top.
+
+![Grafana Explore showing demo-api measurements sorted by response time with spike and slowdown labels](docs/screenshots/query-editor.png)
+
+*The 1.54 s request was an isolated spike. The next six rows belong to the sustained slowdown. All seven returned HTTP 200.*
+
+For each query execution, the plugin fetches the selected time range once and filters the results by target locally. It skips hidden queries and makes no request if all queries are hidden. A blank target falls back to `demo-api`.
 
 #### Data frame structure
 
@@ -405,15 +427,17 @@ The data source sends one API request for multiple visible queries within the sa
 
 #### Error handling
 
-The **Save & test** button checks the measurement API using `/api/health`.
-
 The plugin handles missing API addresses, unexpected health responses, API errors and connection failures.
 
-For example, when Grafana receives a 502, 503 or 504 response, the plugin displays:
+For HTTP 502, 503 or 504, the plugin displays the following message.
 
 > Grafana could not reach the Uptime Sentinel API. Is sentinel.mjs running?
 
-The configuration page also displays **Developed by Sefa İsmail Zeybek**.
+![Grafana connection error asking whether sentinel.mjs is running](docs/screenshots/datasource-error.png)
+
+*I stopped `sentinel.mjs` and ran **Save & test** again with the same URL. The message identifies the service to check.*
+
+To restore the connection, restart `sentinel.mjs` as described in Step 5 and click **Save & test** again.
 
 ### 7.3 Measurement API
 
@@ -426,7 +450,7 @@ The configuration page also displays **Developed by Sefa İsmail Zeybek**.
 
 The `from` and `to` parameters use Unix timestamps in milliseconds.
 
-Example measurement:
+A single measurement has the following JSON format.
 
 ```json
 {
@@ -458,7 +482,7 @@ The Playwright runs also included two successful Grafana authentication setup ch
 
 ### Panel unit tests
 
-The panel tests cover:
+I tested the following panel behaviours.
 
 - Immediate detection by Rule A
 - Detection after three consecutive measurements by Rule B
@@ -470,7 +494,7 @@ The panel tests cover:
 
 ### Data source unit tests
 
-The data source tests cover:
+I tested the following data source behaviours.
 
 - Conversion of REST API measurements into Grafana data frames
 - Target filtering
@@ -482,7 +506,7 @@ The data source tests cover:
 
 ### Browser tests
 
-The browser tests verify:
+I checked the following behaviours in Chromium.
 
 - Developer name visibility inside the panel
 - Rule comparison table visibility
@@ -496,7 +520,7 @@ The browser tests verify:
 
 ### Running the tests
 
-Run the following commands separately inside each plugin directory.
+Run the commands below in each plugin directory (`sefazybk-uptimesentinel-panel/` and `sefazybk-uptimesentineldatasource-datasource/`) after installing its dependencies with `npm ci`.
 
 ```bash
 npm run test:ci
@@ -507,14 +531,14 @@ npm run build
 
 Before running the browser tests, start Grafana and both Node.js services.
 
-Install Chromium and its required dependencies:
+Install Chromium from a plugin directory. On Ubuntu, install its system dependencies as well. The second command may prompt for an administrator password.
 
 ```bash
 npx playwright install chromium
 npx playwright install-deps chromium
 ```
 
-Then run:
+Run the browser tests separately in each plugin directory.
 
 ```bash
 npm run e2e
@@ -547,14 +571,13 @@ The following table summarises the features I implemented for bonus consideratio
 
 The panel retrieves its measurements through a provisioned Grafana data source. Since I developed this data source specifically for the project, I leave the applicability of the separate Datasource usage bonus to the instructor.
 
-
 ## 10. Limitations
 
 - The monitored API runs locally, and the slowdowns are introduced under controlled conditions.
-- The reported experiment is an example scenario rather than a comprehensive statistical evaluation.
+- The results describe one controlled run. More trials with different delay patterns would be needed to draw general conclusions.
 - Measurements are collected every two seconds, which limits the precision of incident detection.
 - Measurements are stored in a local JSON Lines file. Long-term storage and retention management are outside the current scope.
-- The dashboard currently refreshes every five seconds.
+- The dashboard polls every five seconds. The alert rules run inside the panel and do not send Grafana Alerting notifications.
 - The development environment uses locally built unsigned Grafana plugins.
 - The panel currently evaluates the first data frame when multiple queries are present.
 
@@ -562,13 +585,13 @@ The panel retrieves its measurements through a provisioned Grafana data source. 
 
 ### Grafana cannot reach the measurement API
 
-Check that `sentinel.mjs` is running and that the following endpoint responds successfully:
+Check that `sentinel.mjs` is running and that the following endpoint responds successfully.
 
 ```bash
 curl http://localhost:3200/api/health
 ```
 
-The expected response is:
+A healthy service returns the following JSON.
 
 ```json
 {"status":"ok"}
@@ -591,7 +614,7 @@ Check that the data source plugin's `dist` directory is mounted through the pane
 
 ### Chromium cannot start during browser tests
 
-Install the required system libraries from the plugin directory:
+Install the required system libraries from the plugin directory.
 
 ```bash
 npx playwright install-deps chromium
@@ -607,12 +630,18 @@ I also encountered the `0x80370114` error while starting Ubuntu. After repairing
 
 These troubleshooting steps were specific to my development environment.
 
-
 ## 12. Repository Structure
 
 ```text
 mis233-final-project/
 ├── README.md
+├── docs/screenshots/
+│   ├── dashboard.png
+│   ├── panel-options.png
+│   ├── interaction.png
+│   ├── datasource.png
+│   ├── query-editor.png
+│   └── datasource-error.png
 ├── sefazybk-uptimesentinel-panel/
 │   ├── src/
 │   │   ├── components/
@@ -647,8 +676,6 @@ mis233-final-project/
 
 ## Author
 
-Sefa İsmail Zeybek  
-Management Information Systems  
-Boğaziçi University  
-MIS 233.01 Advanced Web Development  
-Fall 2026
+**Sefa İsmail Zeybek** · Management Information Systems, Boğaziçi University
+
+MIS 233.01 Advanced Web Development · Fall 2026
