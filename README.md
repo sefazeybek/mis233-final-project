@@ -8,7 +8,7 @@ MIS 233.01 – Advanced Web Development · Boğaziçi University · Fall 2026
 
 **Demo video** · Link pending
 
-**GitHub repository** · Link pending
+**GitHub repository** · [mis233-final-project](https://github.com/sefazeybek/mis233-final-project)
 
 ---
 
@@ -101,10 +101,10 @@ The following ports should be available.
 
 For a ZIP submission, extract the archive, open the folder containing this README in a terminal and continue with Step 2.
 
-To clone the project from GitHub, replace `<repository-url>` with the repository URL before running these commands.
+To clone the project from GitHub, run the following commands.
 
 ```bash
-git clone <repository-url> mis233-final-project
+git clone https://github.com/sefazeybek/mis233-final-project.git mis233-final-project
 cd mis233-final-project
 ```
 

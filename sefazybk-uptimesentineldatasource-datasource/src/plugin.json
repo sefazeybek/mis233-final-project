@@ -5,16 +5,21 @@
   "id": "sefazybk-uptimesentineldatasource-datasource",
   "metrics": true,
   "info": {
-    "description": "",
+    "description": "Retrieves HTTP response time measurements from the Uptime Sentinel REST API and converts them into Grafana data frames with target filtering and optional ground-truth labels.",
     "author": {
-      "name": "Sefazybk"
+      "name": "Sefa İsmail Zeybek"
     },
-    "keywords": ["datasource"],
+    "keywords": ["datasource", "monitoring", "uptime", "REST API", "response time"],
     "logos": {
       "small": "img/logo.svg",
       "large": "img/logo.svg"
     },
-    "links": [],
+    "links": [
+      {
+        "name": "GitHub",
+        "url": "https://github.com/sefazeybek/mis233-final-project"
+      }
+    ],
     "screenshots": [],
     "version": "%VERSION%",
     "updated": "%TODAY%"
