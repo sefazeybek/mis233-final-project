@@ -1,6 +1,6 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
-import './api.mjs';
+import { broadcast } from './api.mjs';
 const targetUrl = 'http://127.0.0.1:3100/health';
 const intervalMs = 2000;
 const timeoutMs = 5000;
@@ -32,6 +32,7 @@ async function measure() {
   const responseMs = Math.round(performance.now() - start);
   const record = { time, target: 'demo-api', responseMs, status, ok, chaos, error };
   await appendFile(outputFile, JSON.stringify(record) + '\n');
+  broadcast(record);
   console.log(JSON.stringify(record));
 }
 

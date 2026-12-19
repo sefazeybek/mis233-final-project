@@ -1,0 +1,16 @@
+{
+  "name": "uptime-sentinel-server",
+  "version": "1.0.0",
+  "description": "HTTP measurement service with REST and WebSocket streaming",
+  "scripts": {
+    "start": "node sentinel.mjs",
+    "demo": "node demo-api.mjs"
+  },
+  "keywords": [],
+  "author": "Sefa İsmail Zeybek",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

@@ -1,3 +1,4 @@
+import { createMeasurementStream } from './stream.mjs';
 import { createServer } from 'node:http';
 import { readMeasurements } from './read-measurements.mjs';
 
@@ -58,6 +59,8 @@ const server = createServer(async (request, response) => {
     return sendJson(response, 500, { error: 'Could not read measurements' });
   }
 });
+
+export const { broadcast } = createMeasurementStream(server);
 
 server.listen(API_PORT, '0.0.0.0', () => {
   console.log(`Ölçüm API hazır: http://127.0.0.1:${API_PORT}/api/measurements`);
