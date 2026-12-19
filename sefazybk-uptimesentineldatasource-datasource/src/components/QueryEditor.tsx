@@ -37,6 +37,20 @@ export function QueryEditor({ query, onChange, onRunQuery }: Props) {
       >
         <InlineSwitch id="query-editor-include-labels" value={query.includeLabels ?? true} onChange={onLabelsChange} />
       </InlineField>
+      <InlineField
+        label="Live"
+        labelWidth={8}
+        tooltip="Stream new measurements over WebSocket when the time range ends at now"
+      >
+        <InlineSwitch
+          id="query-editor-live"
+          value={query.live ?? false}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => {
+            onChange({ ...query, live: event.currentTarget.checked });
+            onRunQuery();
+          }}
+        />
+      </InlineField>
     </Stack>
   );
 }

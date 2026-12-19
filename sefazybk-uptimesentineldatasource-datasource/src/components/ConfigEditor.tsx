@@ -1,7 +1,7 @@
 import React, { ChangeEvent } from 'react';
 import { InlineField, Input } from '@grafana/ui';
 import { DataSourcePluginOptionsEditorProps } from '@grafana/data';
-import { MyDataSourceOptions } from '../types';
+import { DEFAULT_STREAM_URL, MyDataSourceOptions } from '../types';
 
 type Props = DataSourcePluginOptionsEditorProps<MyDataSourceOptions>;
 
@@ -28,6 +28,29 @@ export function ConfigEditor(props: Props) {
           value={options.url || ''}
           placeholder="http://host.docker.internal:3200"
           width={40}
+        />
+      </InlineField>
+
+      <InlineField
+        label="Stream URL"
+        labelWidth={14}
+        interactive
+        tooltip="WebSocket address accessible from your browser"
+      >
+        <Input
+          id="config-editor-stream-url"
+          value={options.jsonData.streamUrl ?? DEFAULT_STREAM_URL}
+          placeholder={DEFAULT_STREAM_URL}
+          width={40}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => {
+            onOptionsChange({
+              ...options,
+              jsonData: {
+                ...options.jsonData,
+                streamUrl: event.target.value,
+              },
+            });
+          }}
         />
       </InlineField>
 
