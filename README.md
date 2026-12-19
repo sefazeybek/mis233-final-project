@@ -1,6 +1,6 @@
 # Uptime Sentinel
 
-Uptime Sentinel uses two Grafana plugins to measure how quickly two alert rules detect HTTP slowdowns and how often they raise false alarms.
+Uptime Sentinel uses two Grafana plugins to measure how quickly two alert rules detect HTTP slowdowns and outages and how often they raise false alarms.
 
 **Developed by Sefa İsmail Zeybek** · Individual Final Project
 
@@ -14,18 +14,12 @@ MIS 233.01 – Advanced Web Development · Boğaziçi University · Fall 2026
 
 ## 1. Project Overview
 
-When a website suddenly responds slowly, should a monitoring system raise an alarm immediately or wait for more evidence?
+A single slow response can trigger a false alarm. Waiting for more evidence can delay a useful warning. I built Uptime Sentinel to measure that trade-off using requests to a local HTTP service.
 
-I built Uptime Sentinel to explore this question by comparing two simple alert rules using actual HTTP response time measurements.
+- **Rule A** raises an alarm on the first slow or failed request.
+- **Rule B** waits for N consecutive slow or failed requests.
 
-- **Rule A** raises an alarm on the first measurement that exceeds the threshold.
-- **Rule B** waits for N consecutive slow measurements before raising an alarm.
-
-The default threshold is 1000 ms, and Rule B requires three consecutive slow measurements.
-
-I created a local demo API where I can introduce temporary response time spikes and longer periods of slowdown. A measurement service sends HTTP requests to this API every two seconds and records the results.
-
-Since I control when these delays occur, I can compare the alarms against known incidents and measure how quickly each rule detects a slowdown and how many false alarms it produces.
+I used a 1000 ms threshold and N = 3. The measurement service checks the demo API every two seconds. I can inject a single spike, a sustained slowdown or an HTTP 503 outage and compare the alarms with the recorded incident labels.
 
 ![Uptime Sentinel dashboard showing a spike, a slowdown and the rule comparison table](docs/screenshots/dashboard.png)
 
@@ -212,15 +206,18 @@ docker compose stop
 
 ## 5. Running the Experiment
 
-The demo API provides three endpoints for introducing controlled delays.
+The demo API supports three controlled scenarios and a reset command.
 
 | Endpoint | Behaviour | Purpose |
 |---|---|---|
 | `/chaos/spike?ms=1500` | Delays the next monitored request | Simulate an isolated spike |
 | `/chaos/slow?ms=1200` | Delays requests until reset | Simulate a sustained slowdown |
-| `/chaos/reset` | Restores normal response times | End the experiment |
+| `/chaos/outage` | Returns HTTP 503 on subsequent health checks until reset | Simulate an outage |
+| `/chaos/reset` | Restores normal operation | End a scenario |
 
-For this experiment, I treat isolated spikes as events that should be ignored and sustained slowdowns as incidents that should be detected.
+I count slowdowns and outages as target incidents. An alarm on an isolated spike counts as a false alarm.
+
+The maximum injected delay is 4000 ms. This leaves a margin before the collector's 5000 ms timeout. The API rejects a spike during an active slowdown or outage with HTTP 409.
 
 ### Reproducing the experiment
 
@@ -266,11 +263,37 @@ This experiment illustrates the trade-off between detection speed and false alar
 
 A shorter slowdown may be missed completely by Rule B.
 
+### Reproducing the HTTP 503 outage
+
+I ran this experiment separately. With both services running, use a free terminal and select a dashboard window that contains only this scenario.
+
+```bash
+base=http://127.0.0.1:3100
+curl -fsS "$base/chaos/reset"
+sleep 4
+curl -fsS "$base/chaos/outage"
+curl -i "$base/health"
+sleep 12
+curl -fsS "$base/chaos/reset"
+sleep 4
+```
+
+The manual health check should return HTTP 503 with `chaos` set to `outage`. If interrupted, run `curl -sS http://127.0.0.1:3100/chaos/reset`.
+
+In my 12-second run, the collector recorded six failed requests. Each returned in 1–3 ms. The purple band marks the outage and each red × marks a failed request, including failures without an incident label.
+
+| Rule | Alarms | Detected | Missed | False alarms | Mean detection delay |
+|---|---:|---:|---:|---:|---:|
+| Rule A | 1 | 1/1 | 0 | 0 | 0.0 s |
+| Rule B | 1 | 1/1 | 0 | 0 | 4.0 s |
+
+![Six failed health checks during an HTTP 503 outage with both alarm markers](docs/screenshots/outage.png)
+
 ## 6. Alert Rules and Evaluation Method
 
-### Rule A – First slow measurement
+### Rule A – First slow or failed request
 
-An alarm is raised when a measurement exceeds the configured threshold and a new slow period begins.
+Rule A fires on the first request that exceeds the threshold or has `ok = false`. A fast HTTP 503 response qualifies even when its latency is below the threshold.
 
 This example uses a threshold of 1000 ms.
 
@@ -279,9 +302,9 @@ Response times:  42    1250    1230    1240    45
 Rule A alarm:     -      A       -       -      -
 ```
 
-### Rule B – Consecutive slow measurements
+### Rule B – Consecutive slow or failed requests
 
-An alarm is raised when the number of consecutive slow measurements reaches the configured value.
+Rule B fires when N consecutive requests are slow, failed or a mix of both.
 
 This example uses the same measurements with a threshold of 1000 ms and N = 3.
 
@@ -290,32 +313,31 @@ Response times:  42    1250    1230    1240    45
 Rule B alarm:     -      -       -       B      -
 ```
 
-Each rule raises at most one alarm per continuous slow period. Rule B only raises an alarm if the period lasts for at least N samples.
+Each rule raises at most one alarm per uninterrupted sequence of slow or failed requests. Rule B only raises an alarm if the period lasts for at least N samples.
 
 A normal measurement resets the consecutive count. A gap of more than six seconds between measurements also resets the streak.
 
 ### Ground-truth labels
 
-The measurement records contain a `chaos` field that identifies the controlled delays.
+The rules use only `responseMs` and `ok` to judge each request. Timestamps determine the order and gaps. I use the labels to score alarms afterwards.
 
-| Label | Meaning |
+| Recorded `chaos` value | Interpretation |
 |---|---|
-| `spike` | An isolated injected delay |
-| `slowdown` | A sustained injected delay |
-| `null` | No injected delay |
+| `spike` | Isolated delay |
+| `slowdown` | Sustained delay |
+| `outage` | Controlled HTTP 503 outage |
+| `null` or empty | No recorded injection label |
 
-The alert rules make their decisions using response times, without using the ground-truth labels.
-
-The labels are used afterwards to evaluate the alarms. This allows both rules to be compared against the same recorded incidents.
+When an unlabelled request fails, the panel classifies it internally as `failure`. Its alarm remains visible and contributes to the alarm count. The panel excludes it from detections, misses, false alarms and delay calculations, and shows a note below the table.
 
 ### Evaluation metrics
 
 | Metric | Definition |
 |---|---|
 | Alarms | Total number of alarms raised by a rule |
-| Detected | Number of slowdown incidents containing at least one alarm |
-| Missed | Number of slowdown incidents with no alarm |
-| False alarms | Alarms raised outside a labelled slowdown incident |
+| Detected | Number of labelled slowdowns and outages containing at least one alarm |
+| Missed | Number of labelled slowdowns and outages with no alarm |
+| False alarms | Alarms on spikes or outside target incidents, excluding unlabelled failures |
 | Mean detection delay | Average time between the first affected measurement and the first alarm of each detected incident |
 
 Detection delay is calculated from the first affected measurement, so it is limited by the measurement interval.
@@ -344,12 +366,14 @@ The panel reads the first data frame returned by Grafana. It displays the follow
 
 I used the median as a summary statistic because a small number of unusually slow requests can have a large effect on the arithmetic mean.
 
+Median, maximum latency and the percentage above the threshold use successful requests only. When all requests fail, these three cards show a dash. The measurement count includes all requests and the failed request card counts failures separately.
+
 #### Panel configuration
 
 | Option | Description | Default |
 |---|---|---|
 | Slow threshold (ms) | Response time above which a measurement is considered slow | 1000 |
-| Rule B consecutive measurements | Number of consecutive slow measurements required by Rule B | 3 |
+| Rule B consecutive slow or failed requests | Number of consecutive slow or failed requests required by Rule B | 3 |
 | Show injected incidents | Enables or disables incident highlighting | Enabled |
 
 Use the slider to choose between 2 and 10 consecutive slow measurements for Rule B. Incident highlighting requires **Ground-truth labels** in the query editor.
@@ -472,11 +496,11 @@ I used Jest for unit testing and Playwright with Grafana's plugin testing tools 
 
 | Component | Unit tests | Browser tests |
 |---|---:|---:|
-| Panel plugin | 7/7 | 3/3 |
+| Panel plugin | 11/11 | 3/3 |
 | Data source plugin | 7/7 | 6/6 |
-| **Total** | **14/14** | **9/9** |
+| **Total** | **18/18** | **9/9** |
 
-All 23 project-specific tests passed during local testing.
+All 27 project-specific tests passed during local testing.
 
 The Playwright runs also included two successful Grafana authentication setup checks.
 
@@ -491,6 +515,10 @@ I tested the following panel behaviours.
 - False alarm handling for isolated spikes
 - Detection delay calculation
 - Missed short slowdowns
+- Rule A on the first fast HTTP 503 response
+- Rule B on the third consecutive failed request
+- Detection and delay for a labelled outage
+- Alarm generation without scoring for unlabelled failures
 
 ### Data source unit tests
 
@@ -562,10 +590,11 @@ The following table summarises the features I implemented for bonus consideratio
 
 | Bonus category | Implementation | Source code |
 |---|---|---|
+| GitHub | Public repository with commit history | [Repository](https://github.com/sefazeybek/mis233-final-project) |
 | Datasource add | Custom Grafana data source plugin with its own configuration and query editors | [Plugin](sefazybk-uptimesentineldatasource-datasource/src/plugin.json) · [Configuration](sefazybk-uptimesentineldatasource-datasource/src/components/ConfigEditor.tsx) |
 | Datasource ops | REST API integration, target filtering, optional ground-truth labels, data frame conversion and error handling | [Data source](sefazybk-uptimesentineldatasource-datasource/src/datasource.ts) · [Query editor](sefazybk-uptimesentineldatasource-datasource/src/components/QueryEditor.tsx) |
 | Panel ops | Real measurements, summary statistics, configurable alert rules, interactive SVG chart, incident highlighting, grouped alarm markers and rule comparison | [Panel](sefazybk-uptimesentinel-panel/src/components/SimplePanel.tsx) · [Chart](sefazybk-uptimesentinel-panel/src/components/ResponseTimeChart.tsx) · [Scoreboard](sefazybk-uptimesentinel-panel/src/components/Scoreboard.tsx) · [Options](sefazybk-uptimesentinel-panel/src/module.ts) |
-| Test | 14 unit tests and 9 project-specific browser tests | [Panel unit tests](sefazybk-uptimesentinel-panel/src/rules.test.ts) · [Data source unit tests](sefazybk-uptimesentineldatasource-datasource/src/datasource.test.ts) · [Panel E2E](sefazybk-uptimesentinel-panel/tests/) · [Data source E2E](sefazybk-uptimesentineldatasource-datasource/tests/) |
+| Test | 18 unit tests and 9 project-specific browser tests | [Panel unit tests](sefazybk-uptimesentinel-panel/src/rules.test.ts) · [Data source unit tests](sefazybk-uptimesentineldatasource-datasource/src/datasource.test.ts) · [Panel E2E](sefazybk-uptimesentinel-panel/tests/) · [Data source E2E](sefazybk-uptimesentineldatasource-datasource/tests/) |
 | Good code | TypeScript, separation of calculation logic from UI components, reusable functions, automated testing and linting | [Measurements](sefazybk-uptimesentinel-panel/src/measurements.ts) · [Incidents](sefazybk-uptimesentinel-panel/src/incidents.ts) · [Alert rules](sefazybk-uptimesentinel-panel/src/rules.ts) |
 | Documentation | Installation instructions, architecture diagram, API documentation, experimental methodology, results and troubleshooting | [README](README.md) |
 
@@ -573,8 +602,10 @@ The panel retrieves its measurements through a provisioned Grafana data source. 
 
 ## 10. Limitations
 
+- Reset the API between scenarios and wait for at least one normal measurement (allow four seconds and verify recovery). Consecutive incidents without recovery can share a single alarm, leaving the second incident marked as missed.
+- Unlabelled failures can trigger alarms but cannot establish a ground-truth incident.
 - The monitored API runs locally, and the slowdowns are introduced under controlled conditions.
-- The results describe one controlled run. More trials with different delay patterns would be needed to draw general conclusions.
+- Each scenario illustrates one controlled run. More trials with different delay patterns would be needed to draw general conclusions.
 - Measurements are collected every two seconds, which limits the precision of incident detection.
 - Measurements are stored in a local JSON Lines file. Long-term storage and retention management are outside the current scope.
 - The dashboard polls every five seconds. The alert rules run inside the panel and do not send Grafana Alerting notifications.
@@ -632,6 +663,20 @@ These troubleshooting steps were specific to my development environment.
 
 ## 12. Repository Structure
 
+### Submission contents
+
+| Item | Location |
+|---|---|
+| Panel and data source | [Panel](sefazybk-uptimesentinel-panel/) · [Data source](sefazybk-uptimesentineldatasource-datasource/) |
+| Demo API and collector | [Server](sentinel-server/) |
+| Provisioned Grafana dashboard | [dashboard.json](sefazybk-uptimesentinel-panel/provisioning/dashboards/dashboard.json) |
+| Dashboard with developer name | [Dashboard](docs/screenshots/dashboard.png) |
+| Experiment screenshots | [All screenshots](docs/screenshots/) |
+| Setup, experiments and test results | [Project README](README.md) |
+| Demo video | See the demo video entry at the top of this README. |
+
+### File tree
+
 ```text
 mis233-final-project/
 ├── README.md
@@ -641,7 +686,8 @@ mis233-final-project/
 │   ├── interaction.png
 │   ├── datasource.png
 │   ├── query-editor.png
-│   └── datasource-error.png
+│   ├── datasource-error.png
+│   └── outage.png
 ├── sefazybk-uptimesentinel-panel/
 │   ├── src/
 │   │   ├── components/
