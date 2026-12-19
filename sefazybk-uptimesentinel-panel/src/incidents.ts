@@ -1,45 +1,62 @@
 import type { MeasurementPoint } from './measurements';
 
 export interface Incident {
-  kind: 'spike' | 'slowdown';
+  kind: 'spike' | 'slowdown' | 'outage' | 'failure';
   start: number;
   end: number;
   count: number;
 }
 
-const MAX_SAMPLE_GAP_MS = 6000;
+export const MAX_SAMPLE_GAP_MS = 6000;
 
-// toMeasurements, ölçümleri eskiden yeniye sıralı döndürür.
+function getIncidentKind(point: MeasurementPoint): Incident['kind'] | undefined {
+  if (point.chaos === 'spike') {
+    return 'spike';
+  }
+
+  if (point.chaos === 'slowdown') {
+    return 'slowdown';
+  }
+
+  if (point.chaos === 'outage') {
+    return 'outage';
+  }
+
+  if (!point.ok) {
+    return 'failure';
+  }
+
+  return undefined;
+}
+
+/**
+ * Groups consecutive measurements belonging to the same incident.
+ * Isolated spikes are always recorded individually.
+ */
 export function findIncidents(points: MeasurementPoint[]): Incident[] {
   const incidents: Incident[] = [];
-  let slowdown: Incident | undefined;
+  let current: Incident | undefined;
 
   for (const point of points) {
-    if (point.chaos !== 'slowdown') {
-      slowdown = undefined;
+    const kind = getIncidentKind(point);
 
-      if (point.chaos === 'spike') {
-        incidents.push({
-          kind: 'spike',
-          start: point.time,
-          end: point.time,
-          count: 1,
-        });
-      }
+    if (!kind) {
+      current = undefined;
       continue;
     }
 
-    if (slowdown && point.time - slowdown.end <= MAX_SAMPLE_GAP_MS) {
-      slowdown.end = point.time;
-      slowdown.count += 1;
+    if (current && current.kind === kind && kind !== 'spike' && point.time - current.end <= MAX_SAMPLE_GAP_MS) {
+      current.end = point.time;
+      current.count += 1;
     } else {
-      slowdown = {
-        kind: 'slowdown',
+      current = {
+        kind,
         start: point.time,
         end: point.time,
         count: 1,
       };
-      incidents.push(slowdown);
+
+      incidents.push(current);
     }
   }
 

@@ -15,9 +15,9 @@ export interface Measurement {
   time: string;
   target: string;
   responseMs: number;
-  status: number;
+  status: number | null;
   ok: boolean;
-  chaos: 'spike' | 'slowdown' | null;
+  chaos: 'spike' | 'slowdown' | 'outage' | null;
   error: string | null;
 }
 

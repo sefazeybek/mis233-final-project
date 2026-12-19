@@ -12,10 +12,10 @@ export interface RuleRow {
 
 interface Props {
   rows: RuleRow[];
-  slowdownCount?: number;
+  incidentCount?: number;
 }
 
-export function Scoreboard({ rows, slowdownCount }: Props) {
+export function Scoreboard({ rows, incidentCount }: Props) {
   const theme = useTheme2();
   const cell: React.CSSProperties = {
     padding: '6px 10px',
@@ -29,8 +29,8 @@ export function Scoreboard({ rows, slowdownCount }: Props) {
     <section style={{ marginTop: 12 }}>
       <h4>Rule comparison</h4>
 
-      {slowdownCount === undefined && <p>Enable Ground-truth labels in the query to score the alarms.</p>}
-      {slowdownCount === 0 && <p>No labeled slowdown in the selected time range.</p>}
+      {incidentCount === undefined && <p>Enable Ground-truth labels in the query to score the alarms.</p>}
+      {incidentCount === 0 && <p>No labelled slowdown or outage in the selected time range.</p>}
 
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -67,7 +67,7 @@ export function Scoreboard({ rows, slowdownCount }: Props) {
                 </th>
                 <td style={cell}>{alarmTimes.length}</td>
                 <td style={cell}>
-                  {score && slowdownCount !== undefined ? `${score.detected} / ${slowdownCount}` : '—'}
+                  {score && incidentCount !== undefined ? `${score.detected} / ${incidentCount}` : '—'}
                 </td>
                 <td style={cell}>{score?.missed ?? '—'}</td>
                 <td style={cell}>{score?.falseAlarms ?? '—'}</td>
@@ -77,6 +77,16 @@ export function Scoreboard({ rows, slowdownCount }: Props) {
           </tbody>
         </table>
       </div>
+      {rows.map(({ name, score }) => {
+        const count = score?.unscoredAlarms ?? 0;
+
+        return count > 0 ? (
+          <p key={name} style={{ marginTop: 8, color: theme.colors.text.secondary }}>
+            {name} · {count} {count === 1 ? 'alarm' : 'alarms'} on unlabelled failed requests
+            {count === 1 ? ' is' : ' are'} excluded from scoring.
+          </p>
+        ) : null;
+      })}
     </section>
   );
 }

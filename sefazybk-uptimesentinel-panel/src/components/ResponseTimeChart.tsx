@@ -83,7 +83,7 @@ export function ResponseTimeChart({ points, thresholdMs, showIncidents, fromMs, 
       >
         {showIncidents &&
           samples.map((p, i) => {
-            if (p.chaos !== 'spike' && p.chaos !== 'slowdown') {
+            if (p.chaos !== 'spike' && p.chaos !== 'slowdown' && p.chaos !== 'outage') {
               return null;
             }
 
@@ -95,7 +95,7 @@ export function ResponseTimeChart({ points, thresholdMs, showIncidents, fromMs, 
                 y={top}
                 width={Math.max(1, x(end) - x(p.time))}
                 height={bottom - top}
-                fill={p.chaos === 'spike' ? thresholdColor : theme.colors.error.text}
+                fill={p.chaos === 'spike' ? thresholdColor : p.chaos === 'outage' ? '#a855f7' : theme.colors.error.text}
                 opacity={0.25}
               >
                 <title>{`${p.chaos} · ${p.responseMs} ms`}</title>
@@ -124,7 +124,29 @@ export function ResponseTimeChart({ points, thresholdMs, showIncidents, fromMs, 
           <circle cx={x(samples[0].time)} cy={y(samples[0].responseMs)} r={3} fill={lineColor} />
         )}
 
-        {/* Seçili ölçüm işareti */}
+        {samples.map((point, index) => {
+          if (point.ok) {
+            return null;
+          }
+
+          const cx = x(point.time);
+          const cy = y(point.responseMs);
+
+          return (
+            <g key={`failure-${point.time}-${index}`}>
+              <title>{`Failed request · ${point.status || point.error || 'Connection error'}`}</title>
+              <path
+                d={`M${cx - 4},${cy - 4} L${cx + 4},${cy + 4} M${cx + 4},${cy - 4} L${cx - 4},${cy + 4}`}
+                stroke={theme.colors.error.text}
+                strokeWidth={2}
+                strokeLinecap="round"
+                fill="none"
+              />
+            </g>
+          );
+        })}
+
+        {/* Selected measurement */}
         {selected && (
           <g pointerEvents="none">
             <line
@@ -139,7 +161,7 @@ export function ResponseTimeChart({ points, thresholdMs, showIncidents, fromMs, 
               cx={x(selected.time)}
               cy={y(selected.responseMs)}
               r={5}
-              fill={lineColor}
+              fill={selected.ok ? lineColor : theme.colors.error.text}
               stroke={theme.colors.background.primary}
               strokeWidth={2}
             />
@@ -248,7 +270,7 @@ export function ResponseTimeChart({ points, thresholdMs, showIncidents, fromMs, 
           <strong>{new Date(selected.time).toLocaleTimeString()}</strong>
           <span>
             Response: <strong>{selected.responseMs} ms</strong>
-            {selected.responseMs > thresholdMs ? ' (slow)' : ''}
+            {!selected.ok ? ' (failed)' : selected.responseMs > thresholdMs ? ' (slow)' : ''}
           </span>
           <span>
             HTTP: <strong>{selected.status || '—'}</strong>

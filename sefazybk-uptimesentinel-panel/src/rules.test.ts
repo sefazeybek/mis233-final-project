@@ -78,3 +78,42 @@ describe('scoreAlarms', () => {
     expect(score.meanDelayMs).toBeNull();
   });
 });
+
+describe('Service outages', () => {
+  const outage = series([[40], [5], [4], [6], [40]]).map((point, index) =>
+    index >= 1 && index <= 3 ? { ...point, ok: false, status: 503, chaos: 'outage' } : point
+  );
+
+  it('rule A detects the first failed request even when it is fast', () => {
+    expect(findAlarms(outage, 1000, 1)).toEqual([T0 + 2000]);
+  });
+
+  it('rule B detects three consecutive failed requests', () => {
+    expect(findAlarms(outage, 1000, 3)).toEqual([T0 + 6000]);
+  });
+
+  it('scores a labelled outage as a detected incident', () => {
+    const score = scoreAlarms(findAlarms(outage, 1000, 3), findIncidents(outage));
+    expect(score.detected).toBe(1);
+    expect(score.missed).toBe(0);
+    expect(score.falseAlarms).toBe(0);
+    expect(score.meanDelayMs).toBe(4000);
+  });
+
+  it('raises an alarm for unlabelled failures without scoring it', () => {
+    const crash = outage.map((point) => ({
+      ...point,
+      chaos: '',
+      status: point.ok ? 200 : 0,
+      error: point.ok ? '' : 'fetch failed',
+    }));
+
+    const score = scoreAlarms(findAlarms(crash, 1000, 1), findIncidents(crash));
+
+    expect(score.alarmTimes).toEqual([T0 + 2000]);
+    expect(score.falseAlarms).toBe(0);
+    expect(score.detected).toBe(0);
+    expect(score.missed).toBe(0);
+    expect(score.meanDelayMs).toBeNull();
+  });
+});

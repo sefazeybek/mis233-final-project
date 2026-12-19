@@ -7,15 +7,15 @@ export const plugin = new PanelPlugin<SimpleOptions>(SimplePanel).setPanelOption
     .addNumberInput({
       path: 'thresholdMs',
       name: 'Slow threshold (ms)',
-      description: 'A measurement slower than this counts as slow.',
+      description: 'Requests exceeding this threshold are slow. Failed requests also trigger the alert rules.',
       defaultValue: 1000,
       settings: { min: 1, integer: true },
       category: ['Alert rules'],
     })
     .addSliderInput({
       path: 'consecutiveCount',
-      name: 'Rule B: consecutive slow measurements',
-      description: 'Rule B raises an alarm only after this many slow measurements in a row.',
+      name: 'Rule B: consecutive slow or failed requests',
+      description: 'Number of consecutive slow or failed requests required to raise an alarm.',
       defaultValue: 3,
       settings: { min: 2, max: 10, step: 1 },
       category: ['Alert rules'],

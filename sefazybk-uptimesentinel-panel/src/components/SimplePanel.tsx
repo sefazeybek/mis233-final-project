@@ -17,18 +17,20 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
 
   const hasLabels = data.series[0]?.fields.some((field) => field.name === 'chaos') ?? false;
   const incidents = hasLabels ? findIncidents(points) : [];
-  const slowdownCount = hasLabels ? incidents.filter((incident) => incident.kind === 'slowdown').length : undefined;
+  const incidentCount = hasLabels
+    ? incidents.filter((incident) => incident.kind === 'slowdown' || incident.kind === 'outage').length
+    : undefined;
 
   const rules = [
     {
       name: 'Rule A',
-      description: 'First slow measurement',
+      description: 'First slow or failed request',
       count: 1,
       color: theme.colors.warning.text,
     },
     {
       name: 'Rule B',
-      description: `${consecutiveCount} slow measurements in a row`,
+      description: `${consecutiveCount} slow or failed requests in a row`,
       count: consecutiveCount,
       color: theme.colors.success.text,
     },
@@ -46,9 +48,12 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
   });
 
   const metrics = [
-    { label: 'Median response', value: `${summary.medianMs} ms` },
-    { label: 'Slowest response', value: `${summary.maxMs} ms` },
-    { label: `Above ${thresholdMs} ms`, value: `${summary.overThresholdPct}%` },
+    { label: 'Median response', value: summary.medianMs === null ? '—' : `${summary.medianMs} ms` },
+    { label: 'Slowest response', value: summary.maxMs === null ? '—' : `${summary.maxMs} ms` },
+    {
+      label: `Above ${thresholdMs} ms`,
+      value: summary.overThresholdPct === null ? '—' : `${summary.overThresholdPct}%`,
+    },
     { label: 'Failed requests', value: String(summary.failures) },
   ];
 
@@ -56,7 +61,10 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
     <div style={{ width, height, overflow: 'auto', padding: 12, boxSizing: 'border-box' }}>
       {summary.count > 0 ? (
         <>
-          <p>{summary.count} measurements in the selected time range</p>
+          <p>
+            {summary.count} measurements in the selected time range
+            {summary.failures > 0 && ' · Latency statistics include successful requests only.'}
+          </p>
 
           <div
             style={{
@@ -90,7 +98,7 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
             width={width - 24}
           />
 
-          <Scoreboard rows={ruleRows} slowdownCount={slowdownCount} />
+          <Scoreboard rows={ruleRows} incidentCount={incidentCount} />
         </>
       ) : (
         <p>No measurements in the selected time range.</p>

@@ -1,4 +1,4 @@
-import type { Incident } from './incidents';
+import { MAX_SAMPLE_GAP_MS, type Incident } from './incidents';
 import type { MeasurementPoint } from './measurements';
 
 export interface RuleScore {
@@ -6,23 +6,31 @@ export interface RuleScore {
   detected: number;
   missed: number;
   falseAlarms: number;
+  unscoredAlarms: number;
   meanDelayMs: number | null;
 }
 
-// points, toMeasurements tarafından zaman sırasına konmuş ölçümlerdir.
+/**
+ * Raises one alarm per continuous period of slow or failed requests.
+ * Detection uses observable measurements only, without incident labels.
+ */
 export function findAlarms(points: MeasurementPoint[], thresholdMs: number, consecutiveCount: number): number[] {
   const alarmTimes: number[] = [];
   let streak = 0;
   let previousTime: number | undefined;
 
   for (const point of points) {
-    if (previousTime !== undefined && point.time - previousTime > 6000) {
+    if (previousTime !== undefined && point.time - previousTime > MAX_SAMPLE_GAP_MS) {
       streak = 0;
     }
+
     previousTime = point.time;
 
-    if (point.responseMs > thresholdMs) {
+    const isBadMeasurement = !point.ok || point.responseMs > thresholdMs;
+
+    if (isBadMeasurement) {
       streak += 1;
+
       if (streak === consecutiveCount) {
         alarmTimes.push(point.time);
       }
@@ -34,18 +42,35 @@ export function findAlarms(points: MeasurementPoint[], thresholdMs: number, cons
   return alarmTimes;
 }
 
+/**
+ * Evaluates alarms against labelled slowdowns and outages.
+ * Unlabelled failures generate alarms but are excluded from scoring.
+ */
 export function scoreAlarms(alarmTimes: number[], incidents: Incident[]): RuleScore {
-  const slowdowns = incidents.filter((incident) => incident.kind === 'slowdown');
+  const targetIncidents = incidents.filter((incident) => incident.kind === 'slowdown' || incident.kind === 'outage');
+
   const firstDelays = new Map<Incident, number>();
   let falseAlarms = 0;
+  let unscoredAlarms = 0;
 
   for (const time of alarmTimes) {
-    const event = slowdowns.find((incident) => time >= incident.start && time <= incident.end);
+    const event = incidents.find((incident) => time >= incident.start && time <= incident.end);
 
-    if (!event) {
+    if (event?.kind === 'failure') {
+      unscoredAlarms += 1;
+      continue;
+    }
+
+    if (!event || event.kind === 'spike') {
       falseAlarms += 1;
-    } else if (!firstDelays.has(event)) {
-      firstDelays.set(event, time - event.start);
+      continue;
+    }
+
+    const delay = time - event.start;
+    const previousDelay = firstDelays.get(event);
+
+    if (previousDelay === undefined || delay < previousDelay) {
+      firstDelays.set(event, delay);
     }
   }
 
@@ -55,8 +80,9 @@ export function scoreAlarms(alarmTimes: number[], incidents: Incident[]): RuleSc
   return {
     alarmTimes,
     detected,
-    missed: slowdowns.length - detected,
+    missed: targetIncidents.length - detected,
     falseAlarms,
+    unscoredAlarms,
     meanDelayMs: detected > 0 ? delays.reduce((sum, delay) => sum + delay, 0) / detected : null,
   };
 }
