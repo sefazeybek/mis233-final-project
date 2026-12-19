@@ -1,6 +1,7 @@
 import { getBackendSrv, isFetchError } from '@grafana/runtime';
 import {
   CoreApp,
+  LoadingState,
   DataQueryRequest,
   DataQueryResponse,
   DataSourceApi,
@@ -9,27 +10,107 @@ import {
   FieldDTO,
   FieldType,
 } from '@grafana/data';
-import { lastValueFrom } from 'rxjs';
+import { Observable, from, lastValueFrom } from 'rxjs';
+import { startLive } from './liveStream';
 
-import { MyQuery, MyDataSourceOptions, DEFAULT_QUERY, Measurement } from './types';
+import { MyQuery, MyDataSourceOptions, DEFAULT_QUERY, DEFAULT_STREAM_URL, Measurement } from './types';
 
 export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
   private readonly baseUrl: string;
+  private readonly streamUrl: string;
 
   constructor(instanceSettings: DataSourceInstanceSettings<MyDataSourceOptions>) {
     super(instanceSettings);
     this.baseUrl = instanceSettings.url ?? '';
+    this.streamUrl = instanceSettings.jsonData?.streamUrl?.trim() || DEFAULT_STREAM_URL;
   }
 
   getDefaultQuery(_: CoreApp): Partial<MyQuery> {
     return DEFAULT_QUERY;
   }
 
-  /**
-   * Seçili zaman aralığındaki ölçümleri API'den tek seferde çeker,
-   * her görünür sorgu için ayrı bir data frame (tablo) döndürür.
-   */
-  async query(options: DataQueryRequest<MyQuery>): Promise<DataQueryResponse> {
+  query(options: DataQueryRequest<MyQuery>): Observable<DataQueryResponse> {
+    const queries = options.targets.filter((query) => !query.hide);
+    const liveQueries = queries.filter((query) => query.live);
+    const endsAtNow = options.range.raw?.to === 'now';
+
+    if (!endsAtNow || liveQueries.length === 0) {
+      return from(this.queryHistory(options));
+    }
+
+    const windowMs = options.range.to.valueOf() - options.range.from.valueOf();
+
+    return new Observable<DataQueryResponse>((subscriber) => {
+      const staticQueries = queries.filter((query) => !query.live);
+      let staticRows: Measurement[] = [];
+      let liveRows: Measurement[] = [];
+      let isConnected = false;
+
+      const emit = () => {
+        if (subscriber.closed) {
+          return;
+        }
+
+        const frames = queries.map((query) => {
+          const frame = toDataFrame(query, query.live ? liveRows : staticRows);
+
+          if (query.live) {
+            frame.meta = {
+              ...frame.meta,
+              custom: {
+                live: isConnected,
+                updatedAt: Date.now(),
+              },
+            };
+          }
+
+          return frame;
+        });
+
+        subscriber.next({
+          data: frames,
+          key: 'uptime-sentinel-live',
+          state: isConnected ? LoadingState.Streaming : LoadingState.Done,
+        });
+      };
+
+      if (staticQueries.length > 0) {
+        const params = new URLSearchParams({
+          from: String(options.range.from.valueOf()),
+          to: String(options.range.to.valueOf()),
+        });
+
+        this.request<Measurement[]>(`/api/measurements?${params}`)
+          .then((rows) => {
+            staticRows = rows;
+            emit();
+          })
+          .catch((err) => {
+            subscriber.error(new Error(describeError(err)));
+          });
+      }
+
+      return startLive(
+        this.streamUrl,
+        windowMs,
+        async (fromMs, toMs) => {
+          const params = new URLSearchParams({
+            from: String(fromMs),
+            to: String(toMs),
+          });
+
+          return this.request<Measurement[]>(`/api/measurements?${params}`);
+        },
+        (rows, connected) => {
+          liveRows = rows;
+          isConnected = connected;
+          emit();
+        }
+      );
+    });
+  }
+
+  private async queryHistory(options: DataQueryRequest<MyQuery>): Promise<DataQueryResponse> {
     const queries = options.targets.filter((query) => !query.hide);
     if (queries.length === 0) {
       return { data: [] };

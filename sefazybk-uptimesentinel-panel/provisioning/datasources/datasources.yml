@@ -11,5 +11,7 @@ datasources:
     uid: uptime-sentinel
     access: proxy
     url: http://host.docker.internal:3200
+    jsonData:
+      streamUrl: ws://localhost:3200/api/stream
     isDefault: true
     editable: true

@@ -10,7 +10,19 @@ import { Scoreboard } from './Scoreboard';
 
 export function SimplePanel({ data, options, width, height, timeRange }: PanelProps<SimpleOptions>) {
   const theme = useTheme2();
-  const points = toMeasurements(data.series);
+  const liveStatus: unknown = data.series[0]?.meta?.custom?.live;
+  const liveEnabled = typeof liveStatus === 'boolean';
+  const isLive = liveStatus === true;
+
+  const rangeStart = timeRange.from.valueOf();
+  const rangeEnd = timeRange.to.valueOf();
+  const windowMs = rangeEnd - rangeStart;
+
+  const updatedAt: unknown = data.series[0]?.meta?.custom?.updatedAt;
+  const toMs = liveEnabled && typeof updatedAt === 'number' ? updatedAt : rangeEnd;
+  const fromMs = liveEnabled ? toMs - windowMs : rangeStart;
+
+  const points = toMeasurements(data.series).filter((point) => point.time >= fromMs && point.time <= toMs);
   const thresholdMs = options.thresholdMs ?? 1000;
   const consecutiveCount = options.consecutiveCount ?? 3;
   const summary = summarize(points, thresholdMs);
@@ -59,6 +71,23 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
 
   return (
     <div style={{ width, height, overflow: 'auto', padding: 12, boxSizing: 'border-box' }}>
+      {liveEnabled && (
+        <div
+          role="status"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            marginBottom: 8,
+            fontWeight: 600,
+            color: isLive ? theme.colors.success.text : theme.colors.warning.text,
+          }}
+        >
+          <span aria-hidden="true">●</span>
+          {isLive ? 'Live' : 'Connecting / Reconnecting'}
+        </div>
+      )}
+
       {summary.count > 0 ? (
         <>
           <p>
@@ -93,8 +122,8 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
             alarmRules={ruleRows}
             thresholdMs={thresholdMs}
             showIncidents={options.showIncidents ?? true}
-            fromMs={timeRange.from.valueOf()}
-            toMs={timeRange.to.valueOf()}
+            fromMs={fromMs}
+            toMs={toMs}
             width={width - 24}
           />
 

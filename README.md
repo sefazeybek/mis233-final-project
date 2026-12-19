@@ -129,6 +129,7 @@ Both plugins need to be built before starting Grafana.
 Open a separate terminal in the project root.
 
 ```bash
+npm ci --prefix sentinel-server
 node --watch sentinel-server/demo-api.mjs
 ```
 
@@ -184,7 +185,9 @@ The dashboard uses the following default settings.
 | Setting | Default value |
 |---|---|
 | Time range | Last 15 minutes |
-| Dashboard refresh | 5 seconds |
+| Dashboard refresh | Off (WebSocket streaming enabled) |
+| Live streaming | Enabled on the provisioned dashboard |
+| Stream URL | `ws://localhost:3200/api/stream` |
 | Measurement interval | 2 seconds |
 | Target | demo-api |
 | Slow threshold | 1000 ms |
@@ -253,7 +256,7 @@ I obtained the following results during a local experiment using a threshold of 
 
 ### Interpretation
 
-Rule A raised an alarm on the first slow sample and also flagged the isolated spike. The 0.0 s delay is measured from that first affected sample. Grafana may display the result later because the dashboard refreshes every five seconds.
+Rule A raised an alarm on the first slow sample and also flagged the isolated spike. The 0.0 s delay is measured from that first affected sample. The displayed result may appear slightly later due to measurement and network timing.
 
 Rule B ignored the isolated spike and detected the sustained slowdown approximately four seconds later.
 
@@ -488,6 +491,59 @@ A single measurement has the following JSON format.
 }
 ```
 
+### 7.4 WebSocket Live Streaming
+
+I added WebSocket support so that the dashboard can receive new measurements without waiting for a scheduled refresh.
+
+The measurement service saves each record to disk and broadcasts it to connected clients using the `ws` package. The REST API and WebSocket server share port 3200.
+
+| Setting | Value |
+|---|---|
+| WebSocket endpoint | `ws://localhost:3200/api/stream` |
+| Measurement interval | 2 seconds |
+| Server heartbeat | 30 seconds |
+| Reconnection delays | 1, 2 and then 5 seconds |
+| Dashboard automatic refresh | Off |
+
+#### Combining historical and live measurements
+
+When Live is enabled and the selected time range ends at now, the data source opens a WebSocket connection and retrieves historical measurements through REST.
+
+Incoming measurements are merged with the existing records using their timestamp and target. The data source removes duplicates, sorts measurements chronologically and discards records outside the selected time window.
+
+The data source uses an RxJS Observable to deliver updated Grafana data frames. Closing the subscription also closes the connection and clears its timers.
+
+Historical queries and queries with Live disabled continue to use REST.
+
+#### Live experiment
+
+I tested all three scenarios while automatic dashboard refresh was disabled. I introduced an isolated spike, a sustained slowdown and an HTTP 503 outage.
+
+![Live WebSocket dashboard showing three controlled incidents](docs/screenshots/websocket-live.png)
+
+The dashboard displayed 150 measurements in a five-minute window, including six failed requests.
+
+| Rule | Alarms | Detected | Missed | False alarms | Mean detection delay |
+|---|---:|---:|---:|---:|---:|
+| Rule A | 3 | 2/2 | 0 | 1 | 0.0 s |
+| Rule B | 2 | 2/2 | 0 | 0 | 4.0 s |
+
+Both rules detected the slowdown and the outage. Rule B avoided the false alarm caused by the isolated spike.
+
+#### Connection loss and recovery
+
+I stopped the measurement service while keeping the dashboard open. The connection indicator changed to orange and the previously received measurements remained visible.
+
+![Dashboard waiting for the WebSocket connection](docs/screenshots/websocket-reconnecting.png)
+
+After I restarted the service, the dashboard reconnected automatically and received new measurements without a manual refresh.
+
+![WebSocket connection restored with a visible measurement gap](docs/screenshots/websocket-recovered.png)
+
+The gap in the chart represents the period when the collector was stopped. No measurements were generated during that interval.
+
+If the WebSocket connection is unavailable, the client also attempts to retrieve measurements through REST. This fallback requires the REST API to remain reachable.
+
 ## 8. Testing and Code Quality
 
 I used Jest for unit testing and Playwright with Grafana's plugin testing tools for browser-based testing.
@@ -496,11 +552,11 @@ I used Jest for unit testing and Playwright with Grafana's plugin testing tools 
 
 | Component | Unit tests | Browser tests |
 |---|---:|---:|
-| Panel plugin | 11/11 | 3/3 |
-| Data source plugin | 7/7 | 6/6 |
-| **Total** | **18/18** | **9/9** |
+| Panel plugin | 11/11 | 4/4 |
+| Data source plugin | 15/15 | 6/6 |
+| **Total** | **26/26** | **10/10** |
 
-All 27 project-specific tests passed during local testing.
+All 36 project-specific tests passed during local testing.
 
 The Playwright runs also included two successful Grafana authentication setup checks.
 
@@ -545,6 +601,21 @@ I checked the following behaviours in Chromium.
 - Default query settings
 - REST API data conversion using controlled test data
 - Removal of the chaos column when labels are disabled
+
+### WebSocket tests
+
+I added eight unit tests covering the following behaviours.
+
+- Duplicate removal when combining REST and WebSocket measurements
+- Chronological ordering
+- Time window filtering
+- Preserving different targets with identical timestamps
+- Opening the configured WebSocket connection
+- Receiving a live measurement
+- Reconnecting after a disconnection
+- Closing the connection and cancelling timers after unsubscribe
+
+I also added a Playwright test that supplies controlled REST and WebSocket responses. It verifies that the panel updates its measurement count and response time without refreshing the page.
 
 ### Running the tests
 
@@ -594,7 +665,8 @@ The following table summarises the features I implemented for bonus consideratio
 | Datasource add | Custom Grafana data source plugin with its own configuration and query editors | [Plugin](sefazybk-uptimesentineldatasource-datasource/src/plugin.json) · [Configuration](sefazybk-uptimesentineldatasource-datasource/src/components/ConfigEditor.tsx) |
 | Datasource ops | REST API integration, target filtering, optional ground-truth labels, data frame conversion and error handling | [Data source](sefazybk-uptimesentineldatasource-datasource/src/datasource.ts) · [Query editor](sefazybk-uptimesentineldatasource-datasource/src/components/QueryEditor.tsx) |
 | Panel ops | Real measurements, summary statistics, configurable alert rules, interactive SVG chart, incident highlighting, grouped alarm markers and rule comparison | [Panel](sefazybk-uptimesentinel-panel/src/components/SimplePanel.tsx) · [Chart](sefazybk-uptimesentinel-panel/src/components/ResponseTimeChart.tsx) · [Scoreboard](sefazybk-uptimesentinel-panel/src/components/Scoreboard.tsx) · [Options](sefazybk-uptimesentinel-panel/src/module.ts) |
-| Test | 18 unit tests and 9 project-specific browser tests | [Panel unit tests](sefazybk-uptimesentinel-panel/src/rules.test.ts) · [Data source unit tests](sefazybk-uptimesentineldatasource-datasource/src/datasource.test.ts) · [Panel E2E](sefazybk-uptimesentinel-panel/tests/) · [Data source E2E](sefazybk-uptimesentineldatasource-datasource/tests/) |
+| WebSocket | Live measurement streaming, automatic reconnection, REST history recovery and duplicate removal | [Server](sentinel-server/stream.mjs) · [Client](sefazybk-uptimesentineldatasource-datasource/src/liveStream.ts) · [Merging](sefazybk-uptimesentineldatasource-datasource/src/mergeMeasurements.ts) · [Browser test](sefazybk-uptimesentinel-panel/tests/websocket.spec.ts) |
+| Test | 26 unit tests and 10 project-specific browser tests | [Panel unit tests](sefazybk-uptimesentinel-panel/src/rules.test.ts) · [Data source unit tests](sefazybk-uptimesentineldatasource-datasource/src/datasource.test.ts) · [Panel E2E](sefazybk-uptimesentinel-panel/tests/) · [Data source E2E](sefazybk-uptimesentineldatasource-datasource/tests/) |
 | Good code | TypeScript, separation of calculation logic from UI components, reusable functions, automated testing and linting | [Measurements](sefazybk-uptimesentinel-panel/src/measurements.ts) · [Incidents](sefazybk-uptimesentinel-panel/src/incidents.ts) · [Alert rules](sefazybk-uptimesentinel-panel/src/rules.ts) |
 | Documentation | Installation instructions, architecture diagram, API documentation, experimental methodology, results and troubleshooting | [README](README.md) |
 
@@ -608,7 +680,7 @@ The panel retrieves its measurements through a provisioned Grafana data source. 
 - Each scenario illustrates one controlled run. More trials with different delay patterns would be needed to draw general conclusions.
 - Measurements are collected every two seconds, which limits the precision of incident detection.
 - Measurements are stored in a local JSON Lines file. Long-term storage and retention management are outside the current scope.
-- The dashboard polls every five seconds. The alert rules run inside the panel and do not send Grafana Alerting notifications.
+- Live streaming requires a browser-accessible WebSocket endpoint. The alert rules run inside the panel and do not send Grafana Alerting notifications.
 - The development environment uses locally built unsigned Grafana plugins.
 - The panel currently evaluates the first data frame when multiple queries are present.
 
@@ -687,7 +759,10 @@ mis233-final-project/
 │   ├── datasource.png
 │   ├── query-editor.png
 │   ├── datasource-error.png
-│   └── outage.png
+│   ├── outage.png
+│   ├── websocket-live.png
+│   ├── websocket-reconnecting.png
+│   └── websocket-recovered.png
 ├── sefazybk-uptimesentinel-panel/
 │   ├── src/
 │   │   ├── components/
@@ -707,6 +782,10 @@ mis233-final-project/
 │   │   ├── components/
 │   │   │   ├── ConfigEditor.tsx
 │   │   │   └── QueryEditor.tsx
+│   │   ├── liveStream.ts
+│   │   ├── liveStream.test.ts
+│   │   ├── mergeMeasurements.ts
+│   │   ├── mergeMeasurements.test.ts
 │   │   ├── datasource.ts
 │   │   ├── datasource.test.ts
 │   │   └── types.ts
@@ -714,6 +793,9 @@ mis233-final-project/
 │   ├── tests/
 │   └── package-lock.json
 └── sentinel-server/
+    ├── package.json
+    ├── package-lock.json
+    ├── stream.mjs
     ├── demo-api.mjs
     ├── sentinel.mjs
     ├── api.mjs

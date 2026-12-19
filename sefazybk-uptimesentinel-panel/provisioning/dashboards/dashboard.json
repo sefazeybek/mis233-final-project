@@ -3,7 +3,10 @@
     "list": [
       {
         "builtIn": 1,
-        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
         "enable": true,
         "hide": true,
         "iconColor": "rgba(0, 211, 255, 1)",
@@ -17,16 +20,21 @@
   "graphTooltip": 0,
   "id": 1,
   "links": [],
-  "liveNow": false,
+  "liveNow": true,
   "panels": [
     {
       "datasource": {
         "type": "sefazybk-uptimesentineldatasource-datasource",
         "uid": "uptime-sentinel"
       },
-      "gridPos": { "h": 18, "w": 24, "x": 0, "y": 0 },
+      "gridPos": {
+        "h": 18,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
       "id": 1,
-            "options": {
+      "options": {
         "thresholdMs": 1000,
         "consecutiveCount": 3,
         "showIncidents": true
@@ -39,18 +47,26 @@
           },
           "refId": "A",
           "target": "demo-api",
-          "includeLabels": true
+          "includeLabels": true,
+          "live": true
         }
       ],
       "title": "Uptime Sentinel · demo-api",
       "type": "sefazybk-uptimesentinel-panel"
     }
   ],
-  "refresh": "5s",
+  "refresh": "",
   "schemaVersion": 39,
-  "tags": ["uptime-sentinel"],
-  "templating": { "list": [] },
-  "time": { "from": "now-15m", "to": "now" },
+  "tags": [
+    "uptime-sentinel"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
   "timepicker": {},
   "timezone": "",
   "title": "Uptime Sentinel",

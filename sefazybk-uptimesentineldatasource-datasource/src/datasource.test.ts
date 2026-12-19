@@ -1,6 +1,6 @@
 import { DataQueryRequest, DataSourceInstanceSettings, dateTime, FieldType } from '@grafana/data';
 import { getBackendSrv } from '@grafana/runtime';
-import { of, throwError } from 'rxjs';
+import { firstValueFrom, of, throwError } from 'rxjs';
 
 import { DataSource } from './datasource';
 import { Measurement, MyDataSourceOptions, MyQuery } from './types';
@@ -62,6 +62,10 @@ function createRequest(targets: MyQuery[]): DataQueryRequest<MyQuery> {
 describe('Uptime Sentinel DataSource', () => {
   let datasource: DataSource;
 
+  function runQuery(request: DataQueryRequest<MyQuery>) {
+    return firstValueFrom(datasource.query(request));
+  }
+
   beforeEach(() => {
     mockFetch.mockReset();
 
@@ -78,7 +82,7 @@ describe('Uptime Sentinel DataSource', () => {
   });
 
   it('converts API measurements into a Grafana data frame', async () => {
-    const result = await datasource.query(createRequest([{ refId: 'A', target: 'demo-api' }]));
+    const result = await runQuery(createRequest([{ refId: 'A', target: 'demo-api' }]));
 
     expect(result.data).toHaveLength(1);
 
@@ -123,7 +127,7 @@ describe('Uptime Sentinel DataSource', () => {
   });
 
   it('returns only measurements for the selected target', async () => {
-    const result = await datasource.query(createRequest([{ refId: 'A', target: 'other-api' }]));
+    const result = await runQuery(createRequest([{ refId: 'A', target: 'other-api' }]));
 
     expect(result.data[0]).toMatchObject({
       name: 'other-api',
@@ -138,7 +142,7 @@ describe('Uptime Sentinel DataSource', () => {
   });
 
   it('removes the chaos field when labels are disabled', async () => {
-    const result = await datasource.query(
+    const result = await runQuery(
       createRequest([
         {
           refId: 'A',
@@ -156,14 +160,14 @@ describe('Uptime Sentinel DataSource', () => {
   it('handles an empty measurement response', async () => {
     mockFetch.mockReturnValue(of({ data: [] }));
 
-    const result = await datasource.query(createRequest([{ refId: 'A', target: 'demo-api' }]));
+    const result = await runQuery(createRequest([{ refId: 'A', target: 'demo-api' }]));
 
     expect(result.data).toHaveLength(1);
     expect(result.data[0].length).toBe(0);
   });
 
   it('skips hidden queries without sending an API request', async () => {
-    const result = await datasource.query(
+    const result = await runQuery(
       createRequest([
         {
           refId: 'A',
@@ -183,7 +187,7 @@ describe('Uptime Sentinel DataSource', () => {
       { refId: 'B', target: 'other-api' },
     ]);
 
-    const result = await datasource.query(request);
+    const result = await runQuery(request);
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(result.data).toHaveLength(2);
