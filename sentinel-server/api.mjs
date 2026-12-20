@@ -1,3 +1,4 @@
+import { access } from 'node:fs/promises';
 import { createMeasurementStream } from './stream.mjs';
 import { createServer } from 'node:http';
 import { readMeasurements } from './read-measurements.mjs';
@@ -36,11 +37,21 @@ const server = createServer(async (request, response) => {
       return sendJson(response, 405, { error: 'Only GET is supported' });
     }
 
+    if (url.pathname === '/experiment/api/health') {
+      try {
+        await access(new URL('./datasets/ai-experiment.jsonl', import.meta.url));
+        return sendJson(response, 200, { status: 'ok' });
+      } catch {
+        return sendJson(response, 503, { error: 'Experiment dataset unavailable' });
+      }
+    }
+
     if (url.pathname === '/api/health') {
       return sendJson(response, 200, { status: 'ok' });
     }
 
-    if (url.pathname !== '/api/measurements') {
+    const experiment = url.pathname === '/experiment/api/measurements';
+    if (!experiment && url.pathname !== '/api/measurements') {
       return sendJson(response, 404, { error: 'Not found' });
     }
 
@@ -52,7 +63,7 @@ const server = createServer(async (request, response) => {
       return sendJson(response, 400, { error: 'Invalid time range' });
     }
 
-    const records = await readMeasurements(from, to);
+    const records = await readMeasurements(from, to, experiment);
     return sendJson(response, 200, records);
   } catch (error) {
     console.error(error);

@@ -15,3 +15,11 @@ datasources:
       streamUrl: ws://localhost:3200/api/stream
     isDefault: true
     editable: true
+
+  - name: Sentinel AI Experiment
+    type: sefazybk-uptimesentineldatasource-datasource
+    uid: uptime-sentinel-ai
+    access: proxy
+    url: http://host.docker.internal:3200/experiment
+    isDefault: false
+    editable: false

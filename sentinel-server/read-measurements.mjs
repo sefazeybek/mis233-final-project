@@ -2,12 +2,13 @@ import { readFile } from 'node:fs/promises';
 
 const file = new URL('./data/measurements.jsonl', import.meta.url);
 
-export async function readMeasurements(fromMs, toMs) {
+export async function readMeasurements(fromMs, toMs, experiment = false) {
+  const source = experiment ? new URL('./datasets/ai-experiment.jsonl', import.meta.url) : file;
   let text;
   try {
-    text = await readFile(file, 'utf8');
+    text = await readFile(source, 'utf8');
   } catch (error) {
-    if (error.code === 'ENOENT') return [];
+    if (!experiment && error.code === 'ENOENT') return [];
     throw error;
   }
 

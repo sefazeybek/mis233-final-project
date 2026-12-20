@@ -1,0 +1,80 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "datasource": {
+        "type": "sefazybk-uptimesentineldatasource-datasource",
+        "uid": "uptime-sentinel-ai"
+      },
+      "gridPos": {
+        "h": 27,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "thresholdMs": 1000,
+        "consecutiveCount": 3,
+        "showIncidents": true,
+        "showAi": true,
+        "trainingPercent": 60,
+        "aiThreshold": 0.5
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "sefazybk-uptimesentineldatasource-datasource",
+            "uid": "uptime-sentinel-ai"
+          },
+          "refId": "A",
+          "target": "demo-api",
+          "includeLabels": true,
+          "live": false
+        }
+      ],
+      "title": "AI experiment · Recorded HTTP measurements",
+      "type": "sefazybk-uptimesentinel-panel",
+      "description": "Summary cards cover the full recording. All three methods are evaluated on the test period only."
+    }
+  ],
+  "refresh": "",
+  "schemaVersion": 39,
+  "tags": [
+    "uptime-sentinel",
+    "ai"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "2026-12-20T15:17:09.562Z",
+    "to": "2026-12-20T15:39:01.961Z"
+  },
+  "timepicker": {},
+  "timezone": "",
+  "title": "Uptime Sentinel - AI Experiment",
+  "uid": "sentinel-ai-experiment",
+  "version": 1,
+  "weekStart": ""
+}
