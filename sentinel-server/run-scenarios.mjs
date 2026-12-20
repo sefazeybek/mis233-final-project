@@ -2,7 +2,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 
 const API = 'http://127.0.0.1:3100';
 const STREAM = 'ws://127.0.0.1:3200/api/stream';
-const SEED = 2332026;
+const replication = process.argv.includes('--replication');
+const SEED = replication ? 2332027 : 2332026;
 
 let seed = SEED;
 
@@ -44,7 +45,11 @@ for (let block = 0; block < 5; block++) {
 }
 
 const directory = new URL('./datasets/', import.meta.url);
-const output = new URL('ai-experiment.jsonl', directory);
+const filename = replication
+  ? 'ai-replication.jsonl'
+  : 'ai-experiment.jsonl';
+
+const output = new URL(filename, directory);
 
 await mkdir(directory, { recursive: true });
 
@@ -237,7 +242,7 @@ try {
   console.log('First:', records[0].time);
   console.log('Last:', records.at(-1).time);
   console.table(counts);
-  console.log('Saved: datasets/ai-experiment.jsonl');
+  console.log('Saved: datasets/' + filename);
 } finally {
   await cleanup();
 }

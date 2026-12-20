@@ -11,7 +11,8 @@
     "lint:fix": "npm run lint -- --fix && prettier --write --list-different .",
     "e2e": "playwright test",
     "server": "docker compose up --build",
-    "sign": "sign-plugin"
+    "sign": "sign-plugin",
+    "experiment": "node scripts/experiment.mjs"
   },
   "author": "Sefa İsmail Zeybek",
   "license": "Apache-2.0",
@@ -72,8 +73,8 @@
     "@grafana/data": "13.2.4",
     "@grafana/i18n": "13.2.4",
     "@grafana/runtime": "13.2.4",
-    "@grafana/ui": "13.2.4",
     "@grafana/schema": "13.2.4",
+    "@grafana/ui": "13.2.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
