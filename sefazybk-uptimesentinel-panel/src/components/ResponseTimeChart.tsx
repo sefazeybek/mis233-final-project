@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { useTheme2 } from '@grafana/ui';
+import type { ExperimentResult } from '../ai/experiment';
 import type { MeasurementPoint } from '../measurements';
 
 interface Props {
   points: MeasurementPoint[];
+  experiment?: ExperimentResult;
   thresholdMs: number;
   showIncidents: boolean;
   fromMs: number;
@@ -16,7 +18,16 @@ interface Props {
   }>;
 }
 
-export function ResponseTimeChart({ points, thresholdMs, showIncidents, fromMs, toMs, width, alarmRules }: Props) {
+export function ResponseTimeChart({
+  points,
+  thresholdMs,
+  showIncidents,
+  fromMs,
+  toMs,
+  width,
+  alarmRules,
+  experiment,
+}: Props) {
   const theme = useTheme2();
   // Seçili ölçümün zamanı. Zamanla tutuyoruz ki panel yenilenince seçim kaymasın.
   const [selectedTime, setSelectedTime] = useState<number | null>(null);
@@ -67,6 +78,7 @@ export function ResponseTimeChart({ points, thresholdMs, showIncidents, fromMs, 
   };
 
   const selected = selectedTime === null ? undefined : samples.find((p) => p.time === selectedTime);
+  const scoreIndex = selected && experiment ? experiment.testPoints.findIndex((p) => p.time === selected.time) : -1;
   const alarmsHere = selected ? alarmRules.filter((rule) => rule.alarmTimes.includes(selected.time)) : [];
 
   return (
@@ -81,6 +93,32 @@ export function ResponseTimeChart({ points, thresholdMs, showIncidents, fromMs, 
         onClick={onChartClick}
         style={{ cursor: 'crosshair' }}
       >
+        {experiment && (
+          <g pointerEvents="none">
+            <rect
+              x={left}
+              y={top}
+              width={Math.max(0, x(experiment.splitTime) - left)}
+              height={bottom - top}
+              fill={axisColor}
+              opacity={0.08}
+            />
+            <line
+              x1={x(experiment.splitTime)}
+              x2={x(experiment.splitTime)}
+              y1={top}
+              y2={bottom}
+              stroke={theme.colors.info.text}
+              strokeDasharray="4 3"
+            />
+            <text x={x(experiment.splitTime) - 5} y={13} fontSize={11} textAnchor="end" fill={axisColor}>
+              Train
+            </text>
+            <text x={x(experiment.splitTime) + 5} y={13} fontSize={11} fill={theme.colors.info.text}>
+              Test
+            </text>
+          </g>
+        )}
         {showIncidents &&
           samples.map((p, i) => {
             if (p.chaos !== 'spike' && p.chaos !== 'slowdown' && p.chaos !== 'outage') {
@@ -279,9 +317,18 @@ export function ResponseTimeChart({ points, thresholdMs, showIncidents, fromMs, 
           <span>
             Injected failure: <strong>{selected.chaos || 'none'}</strong>
           </span>
-          <span>
-            Alarms: <strong>{alarmsHere.length > 0 ? alarmsHere.map((rule) => rule.name).join(', ') : 'none'}</strong>
-          </span>
+          {experiment && (
+            <span>
+              {scoreIndex >= 0
+                ? 'AI score · ' + experiment.scores[scoreIndex].toFixed(3)
+                : 'Training sample · not scored'}
+            </span>
+          )}
+          {(!experiment || scoreIndex >= 0) && (
+            <span>
+              Alarms: <strong>{alarmsHere.length > 0 ? alarmsHere.map((rule) => rule.name).join(', ') : 'none'}</strong>
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setSelectedTime(null)}

@@ -13,9 +13,10 @@ export interface RuleRow {
 interface Props {
   rows: RuleRow[];
   incidentCount?: number;
+  testOnly?: boolean;
 }
 
-export function Scoreboard({ rows, incidentCount }: Props) {
+export function Scoreboard({ rows, incidentCount, testOnly }: Props) {
   const theme = useTheme2();
   const cell: React.CSSProperties = {
     padding: '6px 10px',
@@ -27,10 +28,12 @@ export function Scoreboard({ rows, incidentCount }: Props) {
 
   return (
     <section style={{ marginTop: 12 }}>
-      <h4>Rule comparison</h4>
+      <h4>Rule comparison{testOnly && ' · Test period only'}</h4>
 
       {incidentCount === undefined && <p>Enable Ground-truth labels in the query to score the alarms.</p>}
-      {incidentCount === 0 && <p>No labelled slowdown or outage in the selected time range.</p>}
+      {incidentCount === 0 && (
+        <p>No labelled slowdown or outage in the {testOnly ? 'test period' : 'selected time range'}.</p>
+      )}
 
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>

@@ -8,4 +8,7 @@ export interface SimpleOptions {
   consecutiveCount: number;
   /** Arıza başlatılan zaman aralıkları grafikte gölgelensin mi. */
   showIncidents: boolean;
+  showAi?: boolean;
+  trainingPercent?: number;
+  aiThreshold?: number;
 }

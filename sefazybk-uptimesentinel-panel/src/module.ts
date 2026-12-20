@@ -26,5 +26,29 @@ export const plugin = new PanelPlugin<SimpleOptions>(SimplePanel).setPanelOption
       description: 'Shade the time ranges where a failure was injected (needs ground-truth labels).',
       defaultValue: true,
       category: ['Display'],
+    })
+    .addBooleanSwitch({
+      path: 'showAi',
+      name: 'Compare with logistic regression',
+      description: 'Train on earlier labelled measurements and compare alarms on later measurements.',
+      defaultValue: false,
+      category: ['AI experiment'],
+    })
+    .addSliderInput({
+      path: 'trainingPercent',
+      name: 'Training share (%)',
+      description: 'The test period starts at the next normal sample at or after this split.',
+      defaultValue: 60,
+      settings: { min: 40, max: 80, step: 5 },
+      category: ['AI experiment'],
+      showIf: (options) => Boolean(options.showAi),
+    })
+    .addSliderInput({
+      path: 'aiThreshold',
+      name: 'AI alarm threshold',
+      defaultValue: 0.5,
+      settings: { min: 0.3, max: 0.9, step: 0.05 },
+      category: ['AI experiment'],
+      showIf: (options) => Boolean(options.showAi),
     });
 });

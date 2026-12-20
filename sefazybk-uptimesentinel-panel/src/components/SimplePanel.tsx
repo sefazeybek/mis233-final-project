@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { runExperiment } from '../ai/experiment';
+import { AiInsights } from './AiInsights';
 import { PanelProps } from '@grafana/data';
 import { useTheme2 } from '@grafana/ui';
 import { findIncidents } from '../incidents';
@@ -6,7 +8,7 @@ import { summarize, toMeasurements } from '../measurements';
 import { findAlarms, scoreAlarms } from '../rules';
 import { SimpleOptions } from '../types';
 import { ResponseTimeChart } from './ResponseTimeChart';
-import { Scoreboard } from './Scoreboard';
+import { Scoreboard, type RuleRow } from './Scoreboard';
 
 export function SimplePanel({ data, options, width, height, timeRange }: PanelProps<SimpleOptions>) {
   const theme = useTheme2();
@@ -19,22 +21,44 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
   const windowMs = rangeEnd - rangeStart;
 
   const updatedAt: unknown = data.series[0]?.meta?.custom?.updatedAt;
-  const allPoints = toMeasurements(data.series);
+  const allPoints = useMemo(() => toMeasurements(data.series), [data.series]);
   const latestPointMs = allPoints.length > 0 ? allPoints[allPoints.length - 1].time : rangeStart;
 
   const toMs = liveEnabled && typeof updatedAt === 'number' ? Math.max(updatedAt, latestPointMs) : rangeEnd;
   const fromMs = liveEnabled ? toMs - windowMs : rangeStart;
 
-  const points = allPoints.filter((point) => point.time >= fromMs && point.time <= toMs);
+  const points = useMemo(
+    () => allPoints.filter((point) => point.time >= fromMs && point.time <= toMs),
+    [allPoints, fromMs, toMs]
+  );
   const thresholdMs = options.thresholdMs ?? 1000;
   const consecutiveCount = options.consecutiveCount ?? 3;
   const summary = summarize(points, thresholdMs);
 
   const hasLabels = data.series[0]?.fields.some((field) => field.name === 'chaos') ?? false;
-  const incidents = hasLabels ? findIncidents(points) : [];
-  const incidentCount = hasLabels
-    ? incidents.filter((incident) => incident.kind === 'slowdown' || incident.kind === 'outage').length
-    : undefined;
+  const trainingShare = (options.trainingPercent ?? 60) / 100;
+  const aiThreshold = options.aiThreshold ?? 0.5;
+  const showAi = options.showAi ?? false;
+  const evaluation = useMemo(() => {
+    if (!showAi) {
+      return { result: undefined, message: '' };
+    }
+    if (!hasLabels) {
+      return { result: undefined, message: 'Enable Ground-truth labels to train the model.' };
+    }
+    try {
+      return { result: runExperiment(points, thresholdMs, consecutiveCount, trainingShare, aiThreshold), message: '' };
+    } catch (error) {
+      return { result: undefined, message: error instanceof Error ? error.message : 'Could not train the model.' };
+    }
+  }, [showAi, hasLabels, points, thresholdMs, consecutiveCount, trainingShare, aiThreshold]);
+  const experiment = evaluation.result;
+  const incidents = hasLabels && !experiment ? findIncidents(points) : [];
+  const incidentCount = experiment
+    ? experiment.incidentCount
+    : hasLabels
+      ? incidents.filter((incident) => incident.kind === 'slowdown' || incident.kind === 'outage').length
+      : undefined;
 
   const rules = [
     {
@@ -51,7 +75,11 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
     },
   ];
 
-  const ruleRows = rules.map(({ name, description, count, color }) => {
+  const ruleRows: RuleRow[] = rules.map(({ name, description, count, color }, index) => {
+    if (experiment) {
+      const score = index === 0 ? experiment.ruleA : experiment.ruleB;
+      return { name, description, color, alarmTimes: score.alarmTimes, score };
+    }
     const alarmTimes = findAlarms(points, thresholdMs, count);
     return {
       name,
@@ -61,6 +89,17 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
       score: hasLabels ? scoreAlarms(alarmTimes, incidents) : undefined,
     };
   });
+
+  const aiColor = theme.colors.info.text;
+  if (experiment) {
+    ruleRows.push({
+      name: 'AI',
+      description: 'Logistic regression · score ≥ ' + aiThreshold.toFixed(2),
+      color: aiColor,
+      alarmTimes: experiment.ai.alarmTimes,
+      score: experiment.ai,
+    });
+  }
 
   const metrics = [
     { label: 'Median response', value: summary.medianMs === null ? '—' : `${summary.medianMs} ms` },
@@ -120,7 +159,13 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
             ))}
           </div>
 
+          {evaluation.message && (
+            <p role="status" style={{ color: theme.colors.warning.text, marginTop: 12 }}>
+              AI unavailable · {evaluation.message} Showing A and B over the full range.
+            </p>
+          )}
           <ResponseTimeChart
+            experiment={experiment}
             points={points}
             alarmRules={ruleRows}
             thresholdMs={thresholdMs}
@@ -130,7 +175,8 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
             width={width - 24}
           />
 
-          <Scoreboard rows={ruleRows} incidentCount={incidentCount} />
+          <Scoreboard rows={ruleRows} incidentCount={incidentCount} testOnly={Boolean(experiment)} />
+          {experiment && <AiInsights result={experiment} />}
         </>
       ) : (
         <p>No measurements in the selected time range.</p>
