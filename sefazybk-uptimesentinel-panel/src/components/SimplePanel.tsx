@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { runExperiment } from '../ai/experiment';
+import { evaluateExperiment } from '../ai/autoExperiment';
 import { AiInsights } from './AiInsights';
 import { PanelProps } from '@grafana/data';
 import { useTheme2 } from '@grafana/ui';
@@ -39,6 +39,7 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
   const trainingShare = (options.trainingPercent ?? 60) / 100;
   const aiThreshold = options.aiThreshold ?? 0.5;
   const showAi = options.showAi ?? false;
+  const autoThreshold = options.autoThreshold ?? true;
   const evaluation = useMemo(() => {
     if (!showAi) {
       return { result: undefined, message: '' };
@@ -47,11 +48,14 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
       return { result: undefined, message: 'Enable Ground-truth labels to train the model.' };
     }
     try {
-      return { result: runExperiment(points, thresholdMs, consecutiveCount, trainingShare, aiThreshold), message: '' };
+      return {
+        result: evaluateExperiment(points, thresholdMs, consecutiveCount, trainingShare, aiThreshold, autoThreshold),
+        message: '',
+      };
     } catch (error) {
       return { result: undefined, message: error instanceof Error ? error.message : 'Could not train the model.' };
     }
-  }, [showAi, hasLabels, points, thresholdMs, consecutiveCount, trainingShare, aiThreshold]);
+  }, [showAi, hasLabels, points, thresholdMs, consecutiveCount, trainingShare, aiThreshold, autoThreshold]);
   const experiment = evaluation.result;
   const incidents = hasLabels && !experiment ? findIncidents(points) : [];
   const incidentCount = experiment
@@ -94,7 +98,10 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
   if (experiment) {
     ruleRows.push({
       name: 'AI',
-      description: 'Logistic regression · score ≥ ' + aiThreshold.toFixed(2),
+      description:
+        (experiment.validation ? 'Auto' : 'Manual') +
+        ' · Logistic regression · score ≥ ' +
+        experiment.threshold.toFixed(2),
       color: aiColor,
       alarmTimes: experiment.ai.alarmTimes,
       score: experiment.ai,

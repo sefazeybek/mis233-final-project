@@ -39,7 +39,8 @@
         "showIncidents": true,
         "showAi": true,
         "trainingPercent": 60,
-        "aiThreshold": 0.5
+        "aiThreshold": 0.5,
+        "autoThreshold": true
       },
       "targets": [
         {

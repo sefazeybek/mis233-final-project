@@ -43,12 +43,21 @@ export const plugin = new PanelPlugin<SimpleOptions>(SimplePanel).setPanelOption
       category: ['AI experiment'],
       showIf: (options) => Boolean(options.showAi),
     })
+    .addBooleanSwitch({
+      path: 'autoThreshold',
+      name: 'Auto threshold (validation)',
+      description:
+        'Tune on the last quarter of the training period, then refit before testing. Turn off to choose a manual threshold.',
+      defaultValue: true,
+      category: ['AI experiment'],
+      showIf: (options) => Boolean(options.showAi),
+    })
     .addSliderInput({
       path: 'aiThreshold',
       name: 'AI alarm threshold',
       defaultValue: 0.5,
       settings: { min: 0.3, max: 0.9, step: 0.05 },
       category: ['AI experiment'],
-      showIf: (options) => Boolean(options.showAi),
+      showIf: (options) => Boolean(options.showAi) && options.autoThreshold === false,
     });
 });

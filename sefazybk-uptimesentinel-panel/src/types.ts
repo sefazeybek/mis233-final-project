@@ -11,4 +11,5 @@ export interface SimpleOptions {
   showAi?: boolean;
   trainingPercent?: number;
   aiThreshold?: number;
+  autoThreshold?: boolean;
 }
