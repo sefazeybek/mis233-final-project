@@ -1,16 +1,20 @@
 # Uptime Sentinel
 
-Uptime Sentinel uses two Grafana plugins to measure how quickly two alert rules detect HTTP slowdowns and outages and how often they raise false alarms.
+I built two Grafana plugins to compare how quickly simple rules and a logistic regression model detect HTTP slowdowns and outages. The main question was how many false alarms I could avoid without delaying a useful warning.
 
 **Developed by Sefa İsmail Zeybek** · Individual Final Project
 
 MIS 233.01 – Advanced Web Development · Boğaziçi University · Fall 2026
 
-**Demo video** · Link pending
+**Demo video** · Separate 1–2 minute screen recording for Moodle
 
 **GitHub repository** · [mis233-final-project](https://github.com/sefazeybek/mis233-final-project)
 
 ---
+
+[Setup](#4-installation-and-running-the-project) · [Live demo](#5-running-the-experiment) · [AI experiment](#75-ai-experiment) · [Tests](#8-testing-and-code-quality) · [Bonus features](#9-bonus-features) · [Submission files](#submission-contents)
+
+**Main finding** — On the second recording, the model and Rule B (N = 2) both caught 20/20 incidents and raised five false alarms. The model reduced mean delay from 2.00 s to 1.30 s, mostly by reacting immediately to HTTP 503 responses. On the first test period it raised one more false alarm than the same rule.
 
 ## 1. Project Overview
 
@@ -18,8 +22,9 @@ A single slow response can trigger a false alarm. Waiting for more evidence can 
 
 - **Rule A** raises an alarm on the first slow or failed request.
 - **Rule B** waits for N consecutive slow or failed requests.
+- **AI** learns from labelled measurements and raises an alarm when its score reaches the selected threshold.
 
-I used a 1000 ms threshold and N = 3. The measurement service checks the demo API every two seconds. I can inject a single spike, a sustained slowdown or an HTTP 503 outage and compare the alarms with the recorded incident labels.
+For the live dashboard I used a 1000 ms threshold and N = 3. The measurement service checks the demo API every two seconds. I can inject a single spike, a sustained slowdown or an HTTP 503 outage and compare the alarms with the recorded incident labels.
 
 ![Uptime Sentinel dashboard showing a spike, a slowdown and the rule comparison table](docs/screenshots/dashboard.png)
 
@@ -31,34 +36,24 @@ I split the project into three components so I could test data collection, data 
 
 | Component | Responsibility |
 |---|---|
-| Grafana panel plugin | Visualises response times, calculates summary statistics and compares alert rules. |
-| Grafana data source plugin | Retrieves measurements from the REST API and converts them into Grafana data frames. |
+| Grafana panel plugin | Plots response times, compares alarms and trains the optional model in the browser. |
+| Grafana data source plugin | Combines REST history and WebSocket measurements into Grafana data frames. |
 | Measurement server | Provides a controllable demo API, collects HTTP measurements and exposes the recorded data. |
 
 ### Data flow
 
 ```mermaid
 flowchart TD
-    A["Demo API · Port 3100"]
-    B["Measurement Collector · Every 2 seconds"]
-    C[("measurements.jsonl")]
-    D["Measurement REST API · Port 3200"]
-    E["Grafana Data Source Plugin"]
-    F["Uptime Sentinel Panel"]
-    G["Rule A · First slow measurement"]
-    H["Rule B · Consecutive slow measurements"]
-    I["Rule Comparison Table"]
-
-    B -->|"GET /health"| A
-    A -->|"HTTP response"| B
-    B -->|"Record measurements"| C
-    C -->|"Read recorded data"| D
-    E -->|"Request selected time range"| D
-    D -->|"JSON response"| E
-    E -->|"Grafana data frame"| F
-    F --> G
-    F --> H
-    G --> I
+    A["Demo API · 3100"] -->|HTTP response| B["Collector · every 2 s"]
+    B --> C[("Live JSONL log")]
+    C --> D["REST API · 3200"]
+    R[("Saved experiment · 656 samples")] --> D
+    D -->|Grafana proxy| E["Data source plugin"]
+    B -->|WebSocket · 3200| E
+    E -->|Grafana data frame| F["Panel in the browser"]
+    F --> G["Rule A and Rule B"]
+    F --> H["Optional logistic regression"]
+    G --> I["Incident comparison"]
     H --> I
 ```
 
@@ -176,11 +171,13 @@ Open [http://localhost:3000](http://localhost:3000) in a browser.
 
 Navigate to **Dashboards → Uptime Sentinel** or [open the provisioned dashboard](http://localhost:3000/d/a538aeff-5a8a-42a5-901c-938d896fdd6f/uptime-sentinel).
 
-The development configuration automatically provisions the data source and dashboard. Both plugins are loaded through the panel project's Docker Compose configuration.
+For the saved research results, open [Uptime Sentinel - AI Experiment](http://localhost:3000/d/sentinel-ai-experiment/uptime-sentinel-ai-experiment). Leave the dates unchanged. The saved dataset is already in the repository. See [Section 7.5](#75-ai-experiment) for the command that also evaluates the second recording.
+
+The development configuration provisions both dashboards and two instances of my data source plugin. Both plugins are loaded through the panel project's Docker Compose configuration.
 
 There is no need to start a second Grafana container from the data source plugin directory.
 
-The dashboard uses the following default settings.
+The **live dashboard** uses the following default settings.
 
 | Setting | Default value |
 |---|---|
@@ -322,11 +319,11 @@ A normal measurement resets the consecutive count. A gap of more than six second
 
 ### Ground-truth labels
 
-The rules use only `responseMs` and `ok` to judge each request. Timestamps determine the order and gaps. I use the labels to score alarms afterwards.
+Rules A and B use only `responseMs` and `ok` to judge each request. Timestamps determine the order and gaps. I use the labels to score alarms afterwards.
 
 | Recorded `chaos` value | Interpretation |
 |---|---|
-| `spike` | Isolated delay |
+| `spike` | A single injected delay, which can be repeated on the next sample |
 | `slowdown` | Sustained delay |
 | `outage` | Controlled HTTP 503 outage |
 | `null` or empty | No recorded injection label |
@@ -353,7 +350,7 @@ If no incident has been detected, the mean detection delay is displayed as a das
 
 ### 7.1 Panel Plugin
 
-Plugin ID: `sefazybk-uptimesentinel-panel`
+Plugin ID · `sefazybk-uptimesentinel-panel`
 
 The panel reads the first data frame returned by Grafana. It displays the following information.
 
@@ -364,7 +361,7 @@ The panel reads the first data frame returned by Grafana. It displays the follow
 - Number of failed requests
 - Response time chart with a configurable threshold line
 - Highlighted incident periods
-- Alarm markers for Rule A and Rule B
+- Alarm markers for Rule A, Rule B and the optional AI model
 - Rule comparison table
 
 I used the median as a summary statistic because a small number of unusually slow requests can have a large effect on the arithmetic mean.
@@ -378,8 +375,12 @@ Median, maximum latency and the percentage above the threshold use successful re
 | Slow threshold (ms) | Response time above which a measurement is considered slow | 1000 |
 | Rule B consecutive slow or failed requests | Number of consecutive slow or failed requests required by Rule B | 3 |
 | Show injected incidents | Enables or disables incident highlighting | Enabled |
+| Compare with logistic regression | Enables training and comparison on the test period | Off on live, on for the recorded experiment |
+| Training share (%) | Development share of the selected range, adjustable from 40 to 80 | 60 |
+| Auto threshold (validation) | Chooses the score threshold on the last quarter of the development period | On |
+| AI alarm threshold | Manual score threshold when automatic selection is off | 0.50 |
 
-Use the slider to choose between 2 and 10 consecutive slow measurements for Rule B. Incident highlighting requires **Ground-truth labels** in the query editor.
+Use the slider to choose between 2 and 10 consecutive slow or failed measurements for Rule B. Incident highlighting requires **Ground-truth labels** in the query editor.
 
 ![Uptime Sentinel panel configuration](docs/screenshots/panel-options.png)
 
@@ -405,9 +406,9 @@ The panel uses Grafana theme colours and displays **Developed by Sefa İsmail Ze
 
 ### 7.2 Data Source Plugin
 
-Plugin ID: `sefazybk-uptimesentineldatasource-datasource`
+Plugin ID · `sefazybk-uptimesentineldatasource-datasource`
 
-I developed a separate Grafana data source plugin to retrieve measurements from the REST API.
+I developed a separate Grafana data source plugin for REST queries and optional WebSocket updates.
 
 The plugin requests measurements through Grafana's proxy and converts the JSON response into one data frame per visible query.
 
@@ -419,6 +420,9 @@ The plugin requests measurements through Grafana's proxy and converts the JSON r
 | UID | `uptime-sentinel` |
 | API URL | `http://host.docker.internal:3200` |
 | Access | Proxy |
+| Stream URL | `ws://localhost:3200/api/stream` |
+
+The second instance, **Sentinel AI Experiment** (`uptime-sentinel-ai`), uses `http://host.docker.internal:3200/experiment`. Its provisioned query has Live turned off and reads only the saved first recording.
 
 Open **Connections → Data sources → Uptime Sentinel** and click **Save & test**. The plugin checks `/api/health` and expects the status `ok`. The configuration page also displays **Developed by Sefa İsmail Zeybek**.
 
@@ -432,6 +436,7 @@ Open **Connections → Data sources → Uptime Sentinel** and click **Save & tes
 |---|---|
 | Target | Filters measurements by the monitored target |
 | Ground-truth labels | Includes or excludes the `chaos` column |
+| Live | Streams measurements when the range ends at now. Off by default for new queries |
 
 In **Explore**, select **Uptime Sentinel**, leave **Target** set to `demo-api` and click **Run query**. After the experiment, sort `responseMs` in descending order to bring the slowest requests to the top.
 
@@ -439,7 +444,7 @@ In **Explore**, select **Uptime Sentinel**, leave **Target** set to `demo-api` a
 
 *The 1.54 s request was an isolated spike. The next six rows belong to the sustained slowdown. All seven returned HTTP 200.*
 
-For each query execution, the plugin fetches the selected time range once and filters the results by target locally. It skips hidden queries and makes no request if all queries are hidden. A blank target falls back to `demo-api`.
+For a history-only request, the plugin fetches the selected time range once and filters the results by target locally. It skips hidden queries and makes no request if all queries are hidden. A blank target falls back to `demo-api`.
 
 #### Data frame structure
 
@@ -475,7 +480,18 @@ To restore the connection, restart `sentinel.mjs` as described in Step 5 and cli
 | `GET /api/measurements` | Returns recorded HTTP measurements |
 | `GET /api/measurements?from=<ms>&to=<ms>` | Returns measurements within a specified time range |
 
-The `from` and `to` parameters use Unix timestamps in milliseconds.
+The range uses Unix timestamps in milliseconds and includes `from` but excludes `to`. The default range is the last 15 minutes. The recorded dashboard uses the following routes on port 3200.
+
+| Endpoint | Description |
+|---|---|
+| `GET /experiment/api/health` | Checks whether the saved experiment file is available |
+| `GET /experiment/api/measurements?from=<ms>&to=<ms>` | Reads the first recording in the requested date range |
+
+To check the recorded range directly, run the following command. It should print `656`.
+
+```bash
+curl -fsS 'http://127.0.0.1:3200/experiment/api/measurements?from=1797779829562&to=1797781141961' | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).length"
+```
 
 A single measurement has the following JSON format.
 
@@ -544,6 +560,172 @@ The gap in the chart represents the period when the collector was stopped. No me
 
 If the WebSocket connection is unavailable, the client also attempts to retrieve measurements through REST. This fallback requires the REST API to remain reachable.
 
+### 7.5 AI experiment
+
+**Can a model reduce false alarms without making users wait much longer for a warning?** I expected that a failed HTTP request and a slow but successful request might call for different responses. I compared logistic regression with a rule that waits for one, two or three consecutive slow or failed requests.
+
+The two-sample rule is an important comparison. It can catch a slowdown lasting just two measurements, which the default three-sample rule misses.
+
+#### Reproduce the results
+
+For a quick check without Grafana, run these commands from the repository root with Node.js 26.15.0. Skip `npm ci` if you already installed the panel dependencies in Step 3.
+
+```bash
+cd sefazybk-uptimesentinel-panel
+npm ci
+npm run experiment
+```
+
+The [analysis script](sefazybk-uptimesentinel-panel/scripts/experiment.mjs) loads the panel's TypeScript functions and both saved recordings. It checks the inputs, prints the comparison tables and verifies that the automatic alarm results match the panel calculation. No new recording is needed.
+
+To inspect the first recording in Grafana, complete Section 4 and open [Uptime Sentinel - AI Experiment](http://localhost:3000/d/sentinel-ai-experiment/uptime-sentinel-ai-experiment). Keep its saved time range. You should see **656 measurements**, an automatic threshold of **0.85** and **8/8 incidents detected**. The cards summarise the full range. The vertical line separates training from testing, and the alarm markers and comparison table cover only the test period. Click a test measurement to inspect its score.
+
+![Automatic threshold, validation summary and three alarm methods on the recorded dashboard](docs/screenshots/ai-auto.png)
+
+The panel trains and scores the model in the browser using the data frame supplied by Grafana. I wrote the [model](sefazybk-uptimesentinel-panel/src/ai/logisticRegression.ts) in TypeScript. It needs no external AI service or ML library. The second recording is evaluated separately by the command above.
+
+#### What I recorded
+
+I ran [35 scenarios per seed](sentinel-server/run-scenarios.mjs) against the local HTTP service. Each of five shuffled blocks contained two single spikes, one double spike, two longer slowdowns, one short slowdown and one outage. Normal measurements separated the scenarios. Each seed determines the schedule and injected delays. The collector measured real HTTP requests, so response times and timestamps vary between runs.
+
+| Recording | Normal | Spike | Slowdown | HTTP 503 | Total samples |
+|---|---:|---:|---:|---:|---:|
+| [Development and test · 2332026](sentinel-server/datasets/ai-experiment.jsonl) | 536 | 20 | 74 | 26 | 656 |
+| [Replication · 2332027](sentinel-server/datasets/ai-replication.jsonl) | 539 | 20 | 77 | 22 | 658 |
+
+Each run contains 20 target incidents and 15 spike scenarios. A double spike consists of two consecutive delayed requests labelled as spikes. I counted alarms on either sample as false alarms. A short slowdown also lasts two samples, but counts as an incident. The injected delays overlap (1,100–1,650 ms for spikes and 1,050–1,650 ms for slowdowns). In some cases the observations alone leave the distinction ambiguous.
+
+<details>
+<summary>Collect a new recording while keeping the reference datasets</summary>
+
+With the demo API and collector from Steps 4 and 5 running, open another terminal at the project root. Copy the runner to a temporary directory. It connects to the running services and writes its output next to that copy.
+
+```bash
+work=$(mktemp -d) &&
+cp sentinel-server/run-scenarios.mjs "$work/" &&
+echo "$work" &&
+node "$work/run-scenarios.mjs"
+```
+
+For the second seed, wait for the first run to finish and use `node "$work/run-scenarios.mjs" --replication` in the same shell. Allow roughly 22 minutes per run. Avoid calling `/health` yourself during collection because it can consume a pending spike. The runner uses exclusive file creation, so use a fresh directory for another pair of runs. The analysis command reads the original files in `sentinel-server/datasets/`.
+
+</details>
+
+#### What the model sees
+
+The [feature extractor](sefazybk-uptimesentinel-panel/src/ai/features.ts) uses time, latency and success status from the current and earlier observations. I used the incident label for training targets, choosing split boundaries and evaluating predictions. It never enters the feature vector.
+
+| Feature | Calculation |
+|---|---|
+| Log response time | Natural logarithm of 1 plus the current response time in ms |
+| Relative latency | Current log latency minus the log-transformed median of up to 30 previous successful requests, or zero without a baseline |
+| Recent relative latency | Mean of up to two previous relative latency values |
+| Latency volatility | Population standard deviation of up to five log latencies, including the current request |
+| Request failure | 1 for a failed request, otherwise 0 |
+| Recent failure rate | Fraction of failed requests in the last five observations, including the current one |
+| Bad measurement streak | Consecutive failures or latencies above twice the previous baseline, capped at five |
+
+A gap longer than six seconds clears the rolling history. At a chronological split the model can still use earlier observations, just as it would during continuous monitoring. A new recording starts with empty history. Long periods of slow but successful responses can gradually raise the median baseline.
+
+I labelled slowdowns and outages as positive, and normal requests and spikes as negative. Unlabelled failures are excluded from fitting and sample-level precision and recall. They can still trigger an unscored alarm.
+
+I standardised each feature using only the rows used for that fit. I used zero initial weights, full-batch gradient descent, 800 iterations, a learning rate of 0.1 and an L2 penalty of 0.01 on the weights. Each class receives the same total training weight. I kept these settings fixed across runs. With class weighting, the output is a **score**, and 0.85 should not be read as an 85% chance of an incident.
+
+#### How I selected the threshold
+
+I first ran a manual threshold of 0.50. It produced the same alarm counts as Rule A on the first test period. After seeing that result, I added [chronological validation](sefazybk-uptimesentinel-panel/src/ai/autoExperiment.ts). The first run helped me develop the method. The second run is the stronger check of the final procedure.
+
+| Stage | Samples | What I used them for |
+|---|---:|---|
+| Initial fit | 294 | Fit the model on the first 75% of the development period, rounded down |
+| Validation | 99 | Compare 13 thresholds from 0.30 to 0.90 in steps of 0.05 |
+| Refit | 393 | Fit again on the combined 294 + 99 samples, including 60 positives, with the chosen threshold fixed |
+| Chronological test | 263 | Compare all methods on the remaining observations, including eight incidents |
+
+The outer split starts at 60% of the recording. Both boundaries move forward to a normal successful sample if they fall inside an event. The refit reuses the development rows. The first recording therefore contains 393 + 263 measurements.
+
+I assigned equal cost to a missed incident and a false alarm. The [selection function](sefazybk-uptimesentinel-panel/src/ai/validation.ts) breaks ties by lower mean detection delay, then by lower threshold. The winning threshold was **0.85**, with zero misses and zero false alarms on validation. This small validation period contained only two slowdowns, one outage and two single spikes.
+
+#### Results on the first test period
+
+| Method | Alarms | Detected | Missed | False alarms | Mean delay |
+|---|---:|---:|---:|---:|---:|
+| Rule A | 15 | 8/8 | 0 | 7 | 0.00 s |
+| Rule B, N = 2 | 11 | 8/8 | 0 | 3 | 2.00 s |
+| Rule B, N = 3 | 6 | 6/8 | 2 | 0 | 4.00 s |
+| AI manual, 0.50 | 15 | 8/8 | 0 | 7 | 0.00 s |
+| **AI auto, 0.85** | **12** | **8/8** | **0** | **4** | **1.50 s** |
+
+Compared with Rule A, the automatic threshold removed three false alarms at the cost of 1.50 seconds of mean delay. Compared with N = 2, it gave a warning 0.50 seconds earlier on average but raised one more false alarm. It detected both outages on their first sample and all six slowdowns on their second.
+
+**Why did the manual model behave like Rule A?** The first sample of a slowdown is already a positive training example. A spike can look very similar at that point. The model learns a score for each measurement, while the table rewards the first useful alarm per incident. At 0.50 the model reacted to both types of delay.
+
+<details>
+<summary>Manual mode and learned weights</summary>
+
+Under **AI experiment**, turn off **Auto threshold (validation)** and leave **AI alarm threshold** at 0.50. The initial manual run is shown below. These screenshots predate the Auto switch.
+
+![Manual model at 0.50 matching the alarm counts of Rule A](docs/screenshots/ai-experiment.png)
+
+Open **Learned weights** to inspect the coefficients. Request failure (+1.400) and bad measurement streak (+1.394) had the largest positive weights after standardisation. With the other inputs held fixed, either feature increases the score. Several features move together, so the coefficient sizes alone cannot establish why a particular alarm fired.
+
+![Seven standardised feature weights and the intercept displayed in the panel](docs/screenshots/ai-weights.png)
+
+</details>
+
+#### Exploratory threshold comparison
+
+I grouped thresholds with identical results on the 263 test measurements. The table describes sensitivity after selection. I kept the threshold chosen on validation for the second recording.
+
+| Threshold | Alarms | Detected | False alarms | Mean delay |
+|---|---:|---:|---:|---:|
+| 0.30–0.75, step 0.05 | 15 | 8/8 | 7 | 0.00 s |
+| 0.80 | 14 | 8/8 | 6 | 1.00 s |
+| **0.85** | **12** | **8/8** | **4** | **1.50 s** |
+| 0.90 | 11 | 8/8 | 3 | 1.50 s |
+
+I used the score ranges from a separate review of the first test period to explain the flat part of the table.
+
+| Observation | Approximate score |
+|---|---:|
+| Highest normal score | 0.12 |
+| First slowdown sample | 0.77–0.82 |
+| Single spike or first sample of a double spike | 0.79–0.85 |
+| First outage sample | 0.91–0.92 |
+| Second slowdown sample | 0.94–0.96 |
+| Second sample of a double spike | 0.95–0.97 |
+
+The lower thresholds all fall between the highest normal score and the first delayed samples. Waiting for a second elevated score filters many single spikes, but double spikes still overlap with slowdowns. A higher threshold happened to remove one more false alarm at 0.90. Choosing it from this table would use test results to tune the model.
+
+#### Replication with a frozen model
+
+I kept the first run's weights, standardisation parameters and threshold fixed. I scored all 658 measurements from seed 2332027 in order, with no retraining or threshold search.
+
+| Method | Alarms | Detected | Missed | False alarms | Mean delay |
+|---|---:|---:|---:|---:|---:|
+| Rule A | 35 | 20/20 | 0 | 15 | 0.00 s |
+| Rule B, N = 2 | 25 | 20/20 | 0 | 5 | 2.00 s |
+| Rule B, N = 3 | 15 | 15/20 | 5 | 0 | 4.00 s |
+| AI manual, 0.50 | 35 | 20/20 | 0 | 15 | 0.00 s |
+| **AI auto, 0.85** | **25** | **20/20** | **0** | **5** | **1.30 s** |
+
+**Where did the 0.70 seconds come from?** Both N = 2 and AI detected all 20 incidents with five false alarms each. The model detected all five outages immediately, saving about ten seconds in total. It also caught two of the 15 slowdowns on their first sample, saving about four more seconds. Across 20 incidents, that gives roughly 14 / 20 = 0.70 seconds per incident. Mean delay fell by 35% on this recording. The five false alarms came from double spikes.
+
+Precision is the fraction of positive predictions that were correct. Recall is the fraction of incident measurements that scored at or above the threshold. Both describe **individual measurements**. An incident counts as detected if at least one alarm falls inside it, even if the first affected sample was missed.
+
+| AI auto | Precision | Recall | Outages detected | Slowdowns detected |
+|---|---:|---:|---:|---:|
+| First test period | 89.5% | 85.0% | 2/2 at 0.00 s | 6/6 at 2.00 s |
+| Replication | 94.5% | 86.9% | 5/5 at 0.00 s | 15/15 at 1.73 s |
+
+#### What I learned
+
+In both runs the model responded immediately to HTTP failures and usually waited for a second slow response. This suggests a simpler rule worth testing in a future experiment, namely raising an alarm on the first failed request or the second consecutive slow response. I would compare that rule with the model before choosing one for a real service.
+
+The threshold margin was narrow. In the replication, the highest single-spike score was about 0.841, just 0.009 below 0.85. Two slowdowns crossed the threshold on the first sample by roughly 0.01. Small timing changes could alter those decisions. I put more weight on the consistent response to outages than on the exact percentage improvement.
+
+There were only eight test incidents in the first run and 20 in the second. Both recordings used the same local service and scenario distribution. The second recording tests the frozen model under the same conditions with a different scenario order. These are descriptive results, with no claim of statistical significance or performance on other services. I also used a fixed iteration budget, so the fitted weights may not have fully converged.
+
 ## 8. Testing and Code Quality
 
 I used Jest for unit testing and Playwright with Grafana's plugin testing tools for browser-based testing.
@@ -552,11 +734,11 @@ I used Jest for unit testing and Playwright with Grafana's plugin testing tools 
 
 | Component | Unit tests | Browser tests |
 |---|---:|---:|
-| Panel plugin | 11/11 | 4/4 |
+| Panel plugin | 46/46 | 7/7 |
 | Data source plugin | 17/17 | 6/6 |
-| **Total** | **28/28** | **10/10** |
+| **Total** | **63/63** | **13/13** |
 
-All 38 project-specific tests passed during local testing.
+All 76 project-specific tests passed during local testing.
 
 The Playwright runs also included two successful Grafana authentication setup checks.
 
@@ -575,6 +757,16 @@ I tested the following panel behaviours.
 - Rule B on the third consecutive failed request
 - Detection and delay for a labelled outage
 - Alarm generation without scoring for unlabelled failures
+
+The 46 panel tests include 11 rule tests and 35 [AI unit tests](sefazybk-uptimesentinel-panel/src/ai/).
+
+| AI test group | Passed | Example check |
+|---|---:|---|
+| Feature extraction | 7 | Changing future observations or labels leaves earlier features unchanged |
+| Logistic regression | 9 | Fitting is deterministic and handles constant features |
+| Experiment | 9 | The methods share a test period and unlabelled failures are excluded from training |
+| Threshold selection | 6 | Candidate costs, tie breaking and invalid scores |
+| Automatic mode | 4 | Refit uses the development period and manual mode bypasses validation |
 
 ### Data source unit tests
 
@@ -602,9 +794,11 @@ I checked the following behaviours in Chromium.
 - REST API data conversion using controlled test data
 - Removal of the chaos column when labels are disabled
 
+The [three AI browser tests](sefazybk-uptimesentinel-panel/tests/ai.spec.ts) check the automatic threshold, numerical results and learned weights, switch to manual mode at 0.50, and turn AI off to restore full-range evaluation. The seventh panel browser test covers WebSocket updates.
+
 ### WebSocket tests
 
-I added ten unit tests covering the following behaviours.
+The 17 data source tests include ten unit tests covering the following behaviours.
 
 - Accepting live measurements within the clock tolerance
 - Rejecting measurements beyond the clock tolerance
@@ -663,12 +857,14 @@ The following table summarises the features I implemented for bonus consideratio
 
 | Bonus category | Implementation | Source code |
 |---|---|---|
+| AI | Browser-side logistic regression on Grafana data, chronological validation and refit | [Features](sefazybk-uptimesentinel-panel/src/ai/features.ts) · [Model](sefazybk-uptimesentinel-panel/src/ai/logisticRegression.ts) · [Evaluation](sefazybk-uptimesentinel-panel/src/ai/experiment.ts) · [Panel results](sefazybk-uptimesentinel-panel/src/components/AiInsights.tsx) |
+| VBB / research | Two recorded runs, comparison with two waiting periods, threshold sensitivity and frozen-model replication | [Method and findings](#75-ai-experiment) · [Analysis](sefazybk-uptimesentinel-panel/scripts/experiment.mjs) · [Recordings](sentinel-server/datasets/) |
 | GitHub | Public repository with commit history | [Repository](https://github.com/sefazeybek/mis233-final-project) |
 | Datasource add | Custom Grafana data source plugin with its own configuration and query editors | [Plugin](sefazybk-uptimesentineldatasource-datasource/src/plugin.json) · [Configuration](sefazybk-uptimesentineldatasource-datasource/src/components/ConfigEditor.tsx) |
 | Datasource ops | REST API integration, target filtering, optional ground-truth labels, data frame conversion and error handling | [Data source](sefazybk-uptimesentineldatasource-datasource/src/datasource.ts) · [Query editor](sefazybk-uptimesentineldatasource-datasource/src/components/QueryEditor.tsx) |
 | Panel ops | Real measurements, summary statistics, configurable alert rules, interactive SVG chart, incident highlighting, grouped alarm markers and rule comparison | [Panel](sefazybk-uptimesentinel-panel/src/components/SimplePanel.tsx) · [Chart](sefazybk-uptimesentinel-panel/src/components/ResponseTimeChart.tsx) · [Scoreboard](sefazybk-uptimesentinel-panel/src/components/Scoreboard.tsx) · [Options](sefazybk-uptimesentinel-panel/src/module.ts) |
 | WebSocket | Live measurement streaming, automatic reconnection, REST history recovery and duplicate removal | [Server](sentinel-server/stream.mjs) · [Client](sefazybk-uptimesentineldatasource-datasource/src/liveStream.ts) · [Merging](sefazybk-uptimesentineldatasource-datasource/src/mergeMeasurements.ts) · [Browser test](sefazybk-uptimesentinel-panel/tests/websocket.spec.ts) |
-| Test | 28 unit tests and 10 project-specific browser tests | [Panel unit tests](sefazybk-uptimesentinel-panel/src/rules.test.ts) · [Data source unit tests](sefazybk-uptimesentineldatasource-datasource/src/datasource.test.ts) · [Panel E2E](sefazybk-uptimesentinel-panel/tests/) · [Data source E2E](sefazybk-uptimesentineldatasource-datasource/tests/) |
+| Test | 63 unit tests and 13 project-specific browser tests | [Panel unit tests](sefazybk-uptimesentinel-panel/src/rules.test.ts) · [Data source unit tests](sefazybk-uptimesentineldatasource-datasource/src/datasource.test.ts) · [Panel E2E](sefazybk-uptimesentinel-panel/tests/) · [Data source E2E](sefazybk-uptimesentineldatasource-datasource/tests/) |
 | Good code | TypeScript, separation of calculation logic from UI components, reusable functions, automated testing and linting | [Measurements](sefazybk-uptimesentinel-panel/src/measurements.ts) · [Incidents](sefazybk-uptimesentinel-panel/src/incidents.ts) · [Alert rules](sefazybk-uptimesentinel-panel/src/rules.ts) |
 | Documentation | Installation instructions, architecture diagram, API documentation, experimental methodology, results and troubleshooting | [README](README.md) |
 
@@ -679,7 +875,7 @@ The panel retrieves its measurements through a provisioned Grafana data source. 
 - Reset the API between scenarios and wait for at least one normal measurement (allow four seconds and verify recovery). Consecutive incidents without recovery can share a single alarm, leaving the second incident marked as missed.
 - Unlabelled failures can trigger alarms but cannot establish a ground-truth incident.
 - The monitored API runs locally, and the slowdowns are introduced under controlled conditions.
-- Each scenario illustrates one controlled run. More trials with different delay patterns would be needed to draw general conclusions.
+- The two seeded runs use the same service and scenario distribution. Other workloads and failure modes may give different results.
 - Measurements are collected every two seconds, which limits the precision of incident detection.
 - Measurements are stored in a local JSON Lines file. Long-term storage and retention management are outside the current scope.
 - Live streaming requires a browser-accessible WebSocket endpoint. The alert rules run inside the panel and do not send Grafana Alerting notifications.
@@ -710,6 +906,10 @@ The Grafana data source should use `http://host.docker.internal:3200` because Gr
 - Confirm that the target is set to `demo-api`.
 - Check the selected Grafana time range.
 - Wait for a few measurement intervals and refresh the dashboard.
+
+### The AI results are missing or different
+
+Open the recorded dashboard using the link in Step 6. A relative range such as **Last 15 minutes** normally excludes the saved recording. Check `curl -fsS http://localhost:3200/experiment/api/health` and the 656-row check in Section 7.3. Restore the original 60% training share, enable ground-truth labels and select Auto threshold. If validation has no target incidents, the panel explains why it falls back to the two rules.
 
 ### Plugins are missing in Grafana
 
@@ -757,65 +957,23 @@ These troubleshooting steps were specific to my development environment.
 | Panel and data source | [Panel](sefazybk-uptimesentinel-panel/) · [Data source](sefazybk-uptimesentineldatasource-datasource/) |
 | Demo API and collector | [Server](sentinel-server/) |
 | Provisioned Grafana dashboard | [dashboard.json](sefazybk-uptimesentinel-panel/provisioning/dashboards/dashboard.json) |
+| AI experiment dashboard | [ai-experiment.json](sefazybk-uptimesentinel-panel/provisioning/dashboards/ai-experiment.json) |
+| Saved measurements | [First run](sentinel-server/datasets/ai-experiment.jsonl) · [Replication](sentinel-server/datasets/ai-replication.jsonl) |
 | Dashboard with developer name | [Dashboard](docs/screenshots/dashboard.png) |
 | Experiment screenshots | [All screenshots](docs/screenshots/) |
 | Setup, experiments and test results | [Project README](README.md) |
-| Demo video | See the demo video entry at the top of this README. |
+| Demo video | Separate Moodle attachment |
 
-### File tree
+### Where to find the code
 
-```text
-mis233-final-project/
-├── README.md
-├── docs/screenshots/
-│   ├── dashboard.png
-│   ├── panel-options.png
-│   ├── interaction.png
-│   ├── datasource.png
-│   ├── query-editor.png
-│   ├── datasource-error.png
-│   ├── outage.png
-│   ├── websocket-live.png
-│   ├── websocket-reconnecting.png
-│   └── websocket-recovered.png
-├── sefazybk-uptimesentinel-panel/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── SimplePanel.tsx
-│   │   │   ├── ResponseTimeChart.tsx
-│   │   │   └── Scoreboard.tsx
-│   │   ├── measurements.ts
-│   │   ├── incidents.ts
-│   │   ├── rules.ts
-│   │   └── rules.test.ts
-│   ├── provisioning/
-│   ├── tests/
-│   ├── docker-compose.yaml
-│   └── package-lock.json
-├── sefazybk-uptimesentineldatasource-datasource/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── ConfigEditor.tsx
-│   │   │   └── QueryEditor.tsx
-│   │   ├── liveStream.ts
-│   │   ├── liveStream.test.ts
-│   │   ├── mergeMeasurements.ts
-│   │   ├── mergeMeasurements.test.ts
-│   │   ├── datasource.ts
-│   │   ├── datasource.test.ts
-│   │   └── types.ts
-│   ├── provisioning/
-│   ├── tests/
-│   └── package-lock.json
-└── sentinel-server/
-    ├── package.json
-    ├── package-lock.json
-    ├── stream.mjs
-    ├── demo-api.mjs
-    ├── sentinel.mjs
-    ├── api.mjs
-    └── read-measurements.mjs
-```
+| Folder | What I use it for |
+|---|---|
+| [Panel components](sefazybk-uptimesentinel-panel/src/components/) | Chart, scoreboard, summary and model weights |
+| [Panel logic](sefazybk-uptimesentinel-panel/src/) | Measurement conversion, rules and incident grouping |
+| [AI modules](sefazybk-uptimesentinel-panel/src/ai/) | Feature extraction, fitting, validation and evaluation |
+| [Provisioning](sefazybk-uptimesentinel-panel/provisioning/) | Saved dashboards and data source settings |
+| [Data source](sefazybk-uptimesentineldatasource-datasource/src/) | Query and configuration editors, REST requests and WebSocket handling |
+| [Server](sentinel-server/) | Demo API, collector, live stream, dataset reader and scenario runner |
 
 ## Author
 
