@@ -553,10 +553,10 @@ I used Jest for unit testing and Playwright with Grafana's plugin testing tools 
 | Component | Unit tests | Browser tests |
 |---|---:|---:|
 | Panel plugin | 11/11 | 4/4 |
-| Data source plugin | 15/15 | 6/6 |
-| **Total** | **26/26** | **10/10** |
+| Data source plugin | 17/17 | 6/6 |
+| **Total** | **28/28** | **10/10** |
 
-All 36 project-specific tests passed during local testing.
+All 38 project-specific tests passed during local testing.
 
 The Playwright runs also included two successful Grafana authentication setup checks.
 
@@ -604,8 +604,10 @@ I checked the following behaviours in Chromium.
 
 ### WebSocket tests
 
-I added eight unit tests covering the following behaviours.
+I added ten unit tests covering the following behaviours.
 
+- Accepting live measurements within the clock tolerance
+- Rejecting measurements beyond the clock tolerance
 - Duplicate removal when combining REST and WebSocket measurements
 - Chronological ordering
 - Time window filtering
@@ -666,7 +668,7 @@ The following table summarises the features I implemented for bonus consideratio
 | Datasource ops | REST API integration, target filtering, optional ground-truth labels, data frame conversion and error handling | [Data source](sefazybk-uptimesentineldatasource-datasource/src/datasource.ts) · [Query editor](sefazybk-uptimesentineldatasource-datasource/src/components/QueryEditor.tsx) |
 | Panel ops | Real measurements, summary statistics, configurable alert rules, interactive SVG chart, incident highlighting, grouped alarm markers and rule comparison | [Panel](sefazybk-uptimesentinel-panel/src/components/SimplePanel.tsx) · [Chart](sefazybk-uptimesentinel-panel/src/components/ResponseTimeChart.tsx) · [Scoreboard](sefazybk-uptimesentinel-panel/src/components/Scoreboard.tsx) · [Options](sefazybk-uptimesentinel-panel/src/module.ts) |
 | WebSocket | Live measurement streaming, automatic reconnection, REST history recovery and duplicate removal | [Server](sentinel-server/stream.mjs) · [Client](sefazybk-uptimesentineldatasource-datasource/src/liveStream.ts) · [Merging](sefazybk-uptimesentineldatasource-datasource/src/mergeMeasurements.ts) · [Browser test](sefazybk-uptimesentinel-panel/tests/websocket.spec.ts) |
-| Test | 26 unit tests and 10 project-specific browser tests | [Panel unit tests](sefazybk-uptimesentinel-panel/src/rules.test.ts) · [Data source unit tests](sefazybk-uptimesentineldatasource-datasource/src/datasource.test.ts) · [Panel E2E](sefazybk-uptimesentinel-panel/tests/) · [Data source E2E](sefazybk-uptimesentineldatasource-datasource/tests/) |
+| Test | 28 unit tests and 10 project-specific browser tests | [Panel unit tests](sefazybk-uptimesentinel-panel/src/rules.test.ts) · [Data source unit tests](sefazybk-uptimesentineldatasource-datasource/src/datasource.test.ts) · [Panel E2E](sefazybk-uptimesentinel-panel/tests/) · [Data source E2E](sefazybk-uptimesentineldatasource-datasource/tests/) |
 | Good code | TypeScript, separation of calculation logic from UI components, reusable functions, automated testing and linting | [Measurements](sefazybk-uptimesentinel-panel/src/measurements.ts) · [Incidents](sefazybk-uptimesentinel-panel/src/incidents.ts) · [Alert rules](sefazybk-uptimesentinel-panel/src/rules.ts) |
 | Documentation | Installation instructions, architecture diagram, API documentation, experimental methodology, results and troubleshooting | [README](README.md) |
 
@@ -722,6 +724,19 @@ Install the required system libraries from the plugin directory.
 ```bash
 npx playwright install-deps chromium
 ```
+
+### Live measurements and clock differences
+
+The measurement server and browser may use slightly different clocks.
+I added a five-minute tolerance for measurements timestamped ahead
+of the browser during live streaming and history recovery.
+
+The panel adjusts the right edge of its time window when a newer
+measurement is received. Fixed historical queries retain their
+original time boundaries.
+
+If live measurements stop appearing, compare the Windows and WSL
+clocks and restart WSL if necessary.
 
 ### Windows and WSL setup
 

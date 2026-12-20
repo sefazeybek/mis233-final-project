@@ -1,5 +1,15 @@
 import type { Measurement } from './types';
 
+// Allow bounded clock drift between the browser and measurement server.
+export const FUTURE_TOLERANCE_MS = 5 * 60_000;
+
+export function liveWindow(now: number, windowMs: number) {
+  return {
+    fromMs: now - windowMs,
+    toMs: now + FUTURE_TOLERANCE_MS,
+  };
+}
+
 export function mergeMeasurements(
   existing: Measurement[],
   incoming: Measurement[],

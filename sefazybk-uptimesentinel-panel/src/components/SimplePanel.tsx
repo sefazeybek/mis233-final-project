@@ -19,10 +19,13 @@ export function SimplePanel({ data, options, width, height, timeRange }: PanelPr
   const windowMs = rangeEnd - rangeStart;
 
   const updatedAt: unknown = data.series[0]?.meta?.custom?.updatedAt;
-  const toMs = liveEnabled && typeof updatedAt === 'number' ? updatedAt : rangeEnd;
+  const allPoints = toMeasurements(data.series);
+  const latestPointMs = allPoints.length > 0 ? allPoints[allPoints.length - 1].time : rangeStart;
+
+  const toMs = liveEnabled && typeof updatedAt === 'number' ? Math.max(updatedAt, latestPointMs) : rangeEnd;
   const fromMs = liveEnabled ? toMs - windowMs : rangeStart;
 
-  const points = toMeasurements(data.series).filter((point) => point.time >= fromMs && point.time <= toMs);
+  const points = allPoints.filter((point) => point.time >= fromMs && point.time <= toMs);
   const thresholdMs = options.thresholdMs ?? 1000;
   const consecutiveCount = options.consecutiveCount ?? 3;
   const summary = summarize(points, thresholdMs);

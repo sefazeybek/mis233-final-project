@@ -1,4 +1,4 @@
-import { mergeMeasurements } from './mergeMeasurements';
+import { FUTURE_TOLERANCE_MS, liveWindow, mergeMeasurements } from './mergeMeasurements';
 import type { Measurement } from './types';
 
 type History = (from: number, to: number) => Promise<Measurement[]>;
@@ -23,7 +23,8 @@ export function startLive(
 
   function publish(incoming: Measurement[]) {
     const now = Date.now();
-    rows = mergeMeasurements(rows, incoming, now - windowMs, now);
+    const { fromMs, toMs } = liveWindow(now, windowMs);
+    rows = mergeMeasurements(rows, incoming, fromMs, toMs);
     update(rows, connected);
   }
 
@@ -36,7 +37,7 @@ export function startLive(
     const end = Date.now();
     const start = Math.max(end - windowMs, coveredUntil - 6000);
     try {
-      const data = await history(start, end);
+      const data = await history(start, end + FUTURE_TOLERANCE_MS);
       if (!stopped) {
         coveredUntil = end;
         needsHistory = false;
